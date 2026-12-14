@@ -1,0 +1,88 @@
+// Local-first storage (IndexedDB via Dexie). Every write also goes to an outbox,
+// which the sync engine pushes to Supabase when a connection and a project are available.
+
+import Dexie, { type Table } from 'dexie'
+import type {
+  Appointment, AuditEntry, Batch, ChairsideRequest, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
+  Movement, Payment, Photo, Product, PurchaseOrder, StockLevelRule, Supplier, SupplierItem, SyncConflict, User,
+} from './types'
+
+export interface OutboxEntry {
+  seq?: number
+  table: string
+  op: 'upsert' | 'delete'
+  row: Record<string, unknown>
+  at: string
+}
+
+export interface Meta { key: string; value: unknown }
+
+export class ChairsideDB extends Dexie {
+  locations!: Table<Location, string>
+  products!: Table<Product, string>
+  suppliers!: Table<Supplier, string>
+  supplierItems!: Table<SupplierItem, string>
+  rules!: Table<StockLevelRule, string>
+  batches!: Table<Batch, string>
+  movements!: Table<Movement, string>
+  pos!: Table<PurchaseOrder, string>
+  emails!: Table<EmailDispatch, string>
+  receipts!: Table<GoodsReceipt, string>
+  invoices!: Table<Invoice, string>
+  payments!: Table<Payment, string>
+  requests!: Table<ChairsideRequest, string>
+  conflicts!: Table<SyncConflict, string>
+  implants!: Table<ImplantRecord, string>
+  users!: Table<User, string>
+  audit!: Table<AuditEntry, string>
+  appointments!: Table<Appointment, string>
+  photos!: Table<Photo, string>
+  outbox!: Table<OutboxEntry, number>
+  meta!: Table<Meta, string>
+
+  constructor(name = 'chairside-stock') {
+    super(name)
+    this.version(1).stores({
+      locations: 'id, parentId, kind, code',
+      products: 'id, gtin, category',
+      suppliers: 'id',
+      supplierItems: 'id, productId, supplierId, sku',
+      rules: 'id, locationId, productId',
+      batches: 'id, productId, lot, expiry',
+      movements: 'id, locationId, productId, batchId, at, groupId',
+      orders: 'id, status, createdAt',
+      implants: 'id, caseRef, batchId, placedAt',
+      users: 'id',
+      audit: 'id, at, entity',
+      appointments: 'id, date, siteId',
+      photos: 'id',
+      outbox: '++seq, table',
+      meta: 'key',
+    })
+    // v2: chairside requests, per-supplier POs, email dispatch, goods-in, invoices, payments, sync conflicts.
+    this.version(2).stores({
+      orders: null,
+      pos: 'id, status, supplierId, siteId, createdAt, ref',
+      emails: 'id, poId, status, at',
+      receipts: 'id, poId, at',
+      invoices: 'id, poId, status, dueAt',
+      payments: 'id, invoiceId, status, idempotencyKey, at',
+      requests: 'id, status, siteId, roomId, requestedBy, requestedAt',
+      conflicts: 'id, resolved, at',
+      audit: 'id, at, entity, seq',
+    })
+  }
+}
+
+export let db = new ChairsideDB()
+
+/** Tests use a fresh database per run. */
+export function useDatabase(name: string) {
+  db = new ChairsideDB(name)
+  return db
+}
+
+export const uid = () =>
+  (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+
+export const nowIso = () => new Date().toISOString()

@@ -1,0 +1,92 @@
+// State machines for requests, purchase orders, invoices and payments.
+// Every status change in the app goes through `assertTransition`, so an illegal jump
+// (e.g. paying an unmatched invoice, or receiving an order that was never sent) fails loudly.
+
+import type { InvoiceStatus, POStatus, Payment, RequestStatus } from './types'
+
+export class TransitionError extends Error {}
+
+type Graph<S extends string> = Record<S, readonly S[]>
+
+export const REQUEST_FLOW: Graph<RequestStatus> = {
+  requested: ['checking_room', 'cancelled'],
+  checking_room: ['fulfilled_from_room', 'to_cupboard', 'cancelled'],
+  to_cupboard: ['fulfilled_from_cupboard', 'out_of_stock', 'cancelled'],
+  out_of_stock: ['to_cupboard', 'cancelled'], // stock arrived or found: try again
+  fulfilled_from_room: [],
+  fulfilled_from_cupboard: [],
+  cancelled: [],
+}
+
+export const PO_FLOW: Graph<POStatus> = {
+  draft: ['pending_approval', 'approved', 'cancelled'], // approved directly only via auto-approve rules
+  pending_approval: ['approved', 'rejected', 'cancelled'],
+  rejected: ['draft'],
+  approved: ['sending', 'cancelled'],
+  sending: ['sent', 'send_failed'],
+  send_failed: ['sending', 'cancelled'],
+  sent: ['acknowledged', 'dispatched', 'part_received', 'received', 'cancelled'],
+  acknowledged: ['dispatched', 'part_received', 'received', 'cancelled'],
+  dispatched: ['part_received', 'received'],
+  part_received: ['part_received', 'received', 'closed'], // 'closed' = accept the shortfall
+  received: ['closed'],
+  closed: [],
+  cancelled: [],
+}
+
+export const INVOICE_FLOW: Graph<InvoiceStatus> = {
+  received: ['matched', 'mismatch'],
+  mismatch: ['matched', 'disputed', 'approved'], // approved = a manager overrides with a reason
+  disputed: ['received'],
+  matched: ['approved'],
+  approved: ['paying'],
+  paying: ['paid', 'payment_failed'],
+  payment_failed: ['paying', 'approved'],
+  paid: [],
+}
+
+export const PAYMENT_FLOW: Graph<Payment['status']> = {
+  initiated: ['succeeded', 'failed'],
+  succeeded: [],
+  failed: [],
+}
+
+export function canTransition<S extends string>(graph: Graph<S>, from: S, to: S): boolean {
+  return graph[from]?.includes(to) ?? false
+}
+
+export function assertTransition<S extends string>(graph: Graph<S>, from: S, to: S, what = 'item') {
+  if (!canTransition(graph, from, to)) throw new TransitionError(`A ${what} can't go from ${label(from)} to ${label(to)}`)
+}
+
+/** POs whose stock is on its way: counted as "on order" so the same item is never ordered twice. */
+export const PO_OPEN: readonly POStatus[] = [
+  'draft', 'pending_approval', 'approved', 'sending', 'send_failed', 'sent', 'acknowledged', 'dispatched', 'part_received',
+]
+
+/** POs that can be received against at goods-in. */
+export const PO_RECEIVABLE: readonly POStatus[] = ['sent', 'acknowledged', 'dispatched', 'part_received']
+
+export const REQUEST_OPEN: readonly RequestStatus[] = ['requested', 'checking_room', 'to_cupboard', 'out_of_stock']
+
+export const label = (s: string) => s.replace(/_/g, ' ')
+
+/** Human label and pill colour for PO status. */
+export const PO_TONE: Record<POStatus, 'ok' | 'warn' | 'bad' | 'info' | ''> = {
+  draft: '', pending_approval: 'warn', approved: 'info', rejected: 'bad', sending: 'info', send_failed: 'bad',
+  sent: 'info', acknowledged: 'info', dispatched: 'info', part_received: 'warn', received: 'ok', closed: 'ok', cancelled: '',
+}
+
+export const INVOICE_TONE: Record<InvoiceStatus, 'ok' | 'warn' | 'bad' | 'info' | ''> = {
+  received: '', matched: 'info', mismatch: 'bad', approved: 'info', paying: 'info', paid: 'ok', payment_failed: 'bad', disputed: 'warn',
+}
+
+/** The PO tracking strip shown on every PO: Draft → Sent → Acknowledged → Dispatched → Received. */
+export const PO_TRACK: { key: string; label: string; reached: (s: POStatus) => boolean }[] = [
+  { key: 'draft', label: 'Draft', reached: () => true },
+  { key: 'approved', label: 'Approved', reached: (s) => !['draft', 'pending_approval', 'rejected', 'cancelled'].includes(s) },
+  { key: 'sent', label: 'Sent', reached: (s) => ['sent', 'acknowledged', 'dispatched', 'part_received', 'received', 'closed'].includes(s) },
+  { key: 'acknowledged', label: 'Acknowledged', reached: (s) => ['acknowledged', 'dispatched', 'part_received', 'received', 'closed'].includes(s) },
+  { key: 'dispatched', label: 'Dispatched', reached: (s) => ['dispatched', 'part_received', 'received', 'closed'].includes(s) },
+  { key: 'received', label: 'Received', reached: (s) => ['received', 'closed'].includes(s) },
+]
