@@ -158,7 +158,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 4
+export const SEED_VERSION = 5
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -295,6 +295,7 @@ async function seedWorkflow(pidOf: (name: string) => string, items: SupplierItem
     issuedAt: po.receivedAt?.slice(0, 10) ?? isoIn(0), dueAt: isoIn(status === 'paid' ? -2 : 21), status, matchNotes: notes, createdBy: 'u-fin', createdAt: po.receivedAt ?? nowIso(), version: 1, ...extra,
   })
   await db.invoices.bulkAdd([
+    inv('inv-2', pos[1], 'DS-30418', Math.round(pos[1].subtotalPence * 0.6), 'approved', [], { approvedBy: 'u-pm', approvedAt: daysAgo(1) }),
     inv('inv-3', pos[2], 'HS-448812', pos[2].subtotalPence + pos[2].deliveryPence, 'matched'),
     inv('inv-5', pos[4], 'WR-90217', pos[4].subtotalPence + pos[4].deliveryPence + 1500, 'mismatch', [`Invoice net is over what was received by £15.00`]),
     inv('inv-6', pos[5], 'DD-77140', pos[5].subtotalPence, 'paid', [], { approvedBy: 'u-pm', approvedAt: daysAgo(12) }),

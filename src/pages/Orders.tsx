@@ -29,7 +29,7 @@ export function Orders() {
         <SiteSelect value={siteId} onChange={setSiteId} />
       </div>
       <div className="tabs" role="tablist">
-        {([['reorder', 'Reorder'], ['matrix', 'Price matrix'], ['pos', 'Purchase orders']] as const).map(([k, l]) => (
+        {([['reorder', 'Running low'], ['matrix', 'Compare prices'], ['pos', 'Orders']] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setParams({ tab: k })}>{l}</button>
         ))}
       </div>
@@ -85,18 +85,18 @@ function Reorder({ siteId }: { siteId: string }) {
       <SupplierTicks />
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <div><b>{due.length} item{due.length === 1 ? '' : 's'} to order</b><div className="muted small-text">Below the reorder point after counting what is already on order. {covered.length ? `${covered.length} more are low but already covered by open orders.` : ''}</div></div>
+          <div><b>{due.length} item{due.length === 1 ? '' : 's'} to order</b><div className="muted small-text">Running low, after counting what is already on order. {covered.length ? `${covered.length} more are low but already covered by open orders.` : ''}</div></div>
           {canDraft ? <button className="primary" disabled={busy || !due.length} onClick={async () => {
             setBusy(true)
             try {
               const r = await evaluateReorder(siteId)
               cue('ok')
-              toast(`${r.created.length} new draft PO${r.created.length === 1 ? '' : 's'}, ${r.merged.length} updated${r.unsourced.length ? `, ${r.unsourced.length} not sourced` : ''}`)
+              toast(`${r.created.length} new draft order${r.created.length === 1 ? '' : 's'}, ${r.merged.length} updated${r.unsourced.length ? `, ${r.unsourced.length} not sourced` : ''}`)
             } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
-          }}>Build draft POs</button> : null}
+          }}>Draft the orders</button> : null}
         </div>
         <table style={{ marginTop: 10 }}>
-          <thead><tr><th>Item</th><th className="num">On hand</th><th className="num">On order</th><th className="num">Reorder at</th><th className="num">Top up to</th><th className="num">To order</th></tr></thead>
+          <thead><tr><th>Item</th><th className="num">On hand</th><th className="num">On order</th><th className="num">Running low below</th><th className="num">Top up to</th><th className="num">To order</th></tr></thead>
           <tbody>{data.positions.filter((p) => p.onHand < p.min || p.onOrder).slice(0, 60).map((p) => (
             <tr key={p.productId} className={p.toOrder ? 'row-due' : ''}>
               <td>{data.products.get(p.productId)?.name}</td>
@@ -144,7 +144,7 @@ function Matrix({ siteId }: { siteId: string }) {
         <select style={{ width: 'auto' }} value={filter} onChange={(e) => setFilter(e.target.value as 'due' | 'all')}><option value="due">Items to order</option><option value="all">All items</option></select>
         <input style={{ flex: 1, minWidth: 160 }} placeholder="Filter items" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      <p className="muted small-text">Price per single unit inc VAT (pack sizes normalised). <span className="pill ok">best</span> best value · <span className="pill info">fast</span> fastest delivery · grey = out of stock. Tap a price to put it on that supplier's draft PO.</p>
+      <p className="muted small-text">Price per single unit inc VAT (pack sizes normalised). <span className="pill ok">best</span> best value · <span className="pill info">fast</span> fastest delivery · grey = out of stock. Tap a price to put it on that supplier's draft order.</p>
       <div className="matrix-wrap">
         <table className="matrix">
           <thead><tr><th>Item</th><th className="num">Need</th>{used.map((s) => <th key={s.id} className="num">{s.name.split(' (')[0]}</th>)}</tr></thead>
@@ -222,7 +222,7 @@ function POList({ siteId }: { siteId: string }) {
           </div>
         )
       })}
-      {!data.pos.length ? <p className="muted">No purchase orders yet.</p> : null}
+      {!data.pos.length ? <p className="muted">No orders yet.</p> : null}
     </div>
   )
 }

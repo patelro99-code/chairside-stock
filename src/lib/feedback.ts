@@ -17,7 +17,7 @@ function tone(freq: number, start: number, dur: number, vol = 0.18) {
 
 export type Cue = 'ok' | 'warn' | 'error'
 
-export const VIBRATION: Record<Cue, number[]> = { ok: [70], warn: [60, 80, 60], error: [300, 100, 300] }
+export const VIBRATION: Record<Cue, number[]> = { ok: [18], warn: [60, 80, 60], error: [300, 100, 300] }
 
 export function cue(kind: Cue) {
   try { navigator.vibrate?.(VIBRATION[kind]) } catch { /* optional */ }

@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { HashRouter, Link, NavLink, Route, Routes } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './lib/db'
 import { setCurrentUser } from './lib/repo'
@@ -8,7 +8,6 @@ import { REQUEST_OPEN } from './lib/machine'
 import { applyGlove, gloveMode, setGloveMode } from './lib/feedback'
 import { ToastProvider, useUser } from './components/ui'
 import { OnlineBadge, useSite } from './components/workflow'
-import { Home } from './pages/Home'
 import { Stocktake } from './pages/Stocktake'
 import { Move } from './pages/Move'
 import { Orders } from './pages/Orders'
@@ -16,7 +15,7 @@ import { PODetail } from './pages/PODetail'
 import { GoodsIn } from './pages/GoodsIn'
 import { Finance } from './pages/Finance'
 import { Command } from './pages/Command'
-import { RequestPage } from './pages/Request'
+import { MyRequests, RequestPage } from './pages/Request'
 import { RequestFlow, RequestsQueue } from './pages/Requests'
 import { Expiry } from './pages/Expiry'
 import { Implants } from './pages/Implants'
@@ -25,6 +24,13 @@ import { Locations } from './pages/Locations'
 import { Catalogue } from './pages/Catalogue'
 import { Audit, Settings } from './pages/Settings'
 import { TestLabels } from './pages/TestLabels'
+import { Home } from './simple/Home'
+import { ScanPage } from './simple/Scan'
+import { Approve, RunningLow, Spend } from './simple/Manager'
+import { InvoicesToPay } from './simple/Invoices'
+import { Desk } from './simple/Desk'
+import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
+import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
 import type { Role } from './lib/types'
 
@@ -37,66 +43,147 @@ function useGlove(role?: Role) {
   }, [pref, role])
 }
 
+const initials = (name: string) => name.split(' (')[0].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+
 function TopBar() {
   const user = useUser()
   const users = useLiveQuery(() => db.users.toArray(), [])
   useGlove(user?.role)
   return (
     <div className="topbar">
-      <Link to="/" className="title" style={{ color: 'inherit', textDecoration: 'none' }}>Chairside Stock</Link>
-      {!supabase ? <span className="pill warn">Demo</span> : null}
+      <Link to="/" className="brand" aria-label="Chairside Stock home"><span className="brand-mark"><Icon name="box" size={20} /></span><span className="brand-name">Chairside</span></Link>
+      {!supabase ? <span className="demo-tag">Demo</span> : null}
       <OnlineBadge />
-      <button className="glove-btn" aria-label="Glove mode: bigger buttons" title="Glove mode: bigger buttons and text"
-        onClick={() => setGloveMode(!document.documentElement.classList.contains('glove'))}>🧤</button>
-      <select aria-label="Signed in as" value={user?.id ?? ''} onChange={(e) => setCurrentUser(e.target.value)}>
-        {(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {ROLE_LABEL[u.role]}</option>)}
-      </select>
+      <label className="avatar" title="Switch person">
+        <span aria-hidden="true">{user ? initials(user.name) : '?'}</span>
+        <select aria-label="Signed in as" value={user?.id ?? ''} onChange={(e) => setCurrentUser(e.target.value)}>
+          {(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {ROLE_LABEL[u.role]}</option>)}
+        </select>
+      </label>
     </div>
   )
 }
 
-function More() {
+type MoreItem = { to: string; icon: IconName; title: string; sub: string; roles?: Role[] }
+const FLOOR: Role[] = ['nurse', 'dentist', 'associate', 'manager', 'owner']
+const BOSS: Role[] = ['manager', 'owner']
+const MORE: MoreItem[] = [
+  { to: '/desk', icon: 'desk', title: 'Detailed view', sub: 'Tables for a laptop', roles: [...BOSS, 'finance'] },
+  { to: '/requests', icon: 'inbox', title: 'Requests', sub: 'Everything asked for at this site', roles: BOSS },
+  { to: '/stocktake', icon: 'count', title: 'Count a shelf', sub: 'Scan the shelf label, count, done', roles: FLOOR },
+  { to: '/move', icon: 'move', title: 'Move stock', sub: 'From one room to another', roles: BOSS },
+  { to: '/goods-in', icon: 'truck', title: 'Delivered', sub: 'Check in a delivery', roles: ['nurse', 'manager', 'owner'] },
+  { to: '/expiry', icon: 'calendar', title: 'Expiry and recalls', sub: 'What runs out soon', roles: FLOOR },
+  { to: '/implants', icon: 'tooth', title: 'Implants', sub: 'Record and trace batches', roles: FLOOR },
+  { to: '/emergency', icon: 'shield', title: 'Emergency kit', sub: 'Weekly check', roles: ['nurse', 'manager', 'owner'] },
+  { to: '/orders', icon: 'cart', title: 'All orders and prices', sub: 'Every order and supplier', roles: BOSS },
+  { to: '/spend', icon: 'pound', title: 'Spend', sub: 'This month at a glance', roles: ['finance'] },
+  { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
+  { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
+  { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
+  { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
+  { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
+  { to: '/settings', icon: 'gear', title: 'Settings', sub: 'Limits, data and sync' },
+]
+
+function More({ onWelcome }: { onWelcome: () => void }) {
+  const user = useUser()
+  const [glove, setGlove] = useState(() => document.documentElement.classList.contains('glove'))
+  const items = MORE.filter((m) => !m.roles || (user && m.roles.includes(user.role)))
   return (
-    <div>
-      <h1>More</h1>
-      <div className="grid">
-        <Link className="tile" to="/request">Chairside request</Link>
-        <Link className="tile" to="/requests">Requests queue</Link>
-        <Link className="tile" to="/command">Command view</Link>
-        <Link className="tile" to="/orders">Orders &amp; prices</Link>
-        <Link className="tile" to="/goods-in">Goods in</Link>
-        <Link className="tile" to="/finance">Invoices &amp; payments</Link>
-        <Link className="tile" to="/stocktake">Stock-take</Link>
-        <Link className="tile" to="/move">Move stock</Link>
-        <Link className="tile" to="/locations">Locations &amp; QR labels</Link>
-        <Link className="tile" to="/catalogue">Catalogue &amp; prices</Link>
-        <Link className="tile" to="/expiry">Expiry, batches &amp; recalls</Link>
-        <Link className="tile" to="/implants">Implants</Link>
-        <Link className="tile" to="/emergency">Emergency kit check</Link>
-        <Link className="tile" to="/audit">Audit log</Link>
-        <Link className="tile" to="/test-labels">Test barcodes</Link>
-        <Link className="tile" to="/settings">Settings</Link>
+    <div className="screen">
+      <Title>More</Title>
+      <div className="s-list">{items.map((m) => <Todo key={m.to} to={m.to} icon={m.icon} title={m.title} sub={m.sub} />)}</div>
+      <h2 className="s-h2">This phone</h2>
+      <button type="button" className={`switch-row${glove ? ' on' : ''}`} aria-pressed={glove} onClick={() => { setGloveMode(!glove); setGlove(!glove) }}>
+        <span><b>Glove mode</b><small>Even bigger buttons and text</small></span>
+        <span className="switch" aria-hidden="true"><span /></span>
+      </button>
+      <div className="s-list" style={{ marginTop: 12 }}>
+        <Todo onClick={onWelcome} icon="sparkle" title="Show the welcome again" sub="A 30-second tour for your role" />
       </div>
+      <p className="s-note">Demo version: practice data lives on this phone. Emails and payments are simulated.</p>
     </div>
   )
 }
+
+type NavItem = { to: string; icon: IconName; label: string; end?: boolean; badge?: number; hero?: boolean }
 
 function BottomNav() {
   const user = useUser()
   const [siteId] = useSite()
   const open = useLiveQuery(async () => (await db.requests.where('siteId').equals(siteId).toArray()).filter((r) => REQUEST_OPEN.includes(r.status) && r.status !== 'out_of_stock').length, [siteId])
-  const badge = open ? <span className="badge">{open}</span> : null
+  const toApprove = useLiveQuery(async () => (await db.pos.toArray()).filter((p) => (p.status === 'draft' && p.lines.length) || p.status === 'pending_approval').length, [])
+  const toPay = useLiveQuery(async () => (await db.invoices.toArray()).filter((i) => i.status === 'approved' || i.status === 'payment_failed').length, [])
   const role = user?.role
-  const desk = role === 'manager' || role === 'owner' || role === 'finance'
+  const home: NavItem = { to: '/', icon: 'home', label: 'Home', end: true }
+  const more: NavItem = { to: '/more', icon: 'more', label: 'More' }
+  const items: NavItem[] =
+    role === 'nurse' ? [home, { to: '/requests', icon: 'inbox', label: 'Requests', badge: open }, { to: '/scan', icon: 'scan', label: 'Scan', hero: true }, { to: '/move', icon: 'move', label: 'Move stock' }, more]
+      : role === 'dentist' || role === 'associate' ? [home, { to: '/request', icon: 'plus', label: 'Request item' }, { to: '/my-requests', icon: 'list', label: 'My requests' }, more]
+        : role === 'finance' ? [home, { to: '/invoices', icon: 'bill', label: 'Invoices to pay', badge: toPay }, more]
+          : [home, { to: '/approve', icon: 'check', label: 'Approve', badge: toApprove }, { to: '/low', icon: 'low', label: 'Running low' }, { to: '/spend', icon: 'pound', label: 'Spend' }, more]
   return (
-    <nav className="bottomnav">
-      <NavLink to="/" end><span className="ico">🏠</span>Home</NavLink>
-      {role === 'dentist' || role === 'associate' ? <NavLink to="/request"><span className="ico">🙋</span>Request</NavLink> : null}
-      {role !== 'finance' ? <NavLink to="/requests"><span className="ico">📥{badge}</span>Requests</NavLink> : null}
-      {desk ? <NavLink to="/command"><span className="ico">🖥️</span>Command</NavLink> : <NavLink to="/stocktake"><span className="ico">🔍</span>Count</NavLink>}
-      {role === 'finance' ? <NavLink to="/finance"><span className="ico">💷</span>Finance</NavLink> : <NavLink to="/orders"><span className="ico">🛒</span>Orders</NavLink>}
-      <NavLink to="/more"><span className="ico">☰</span>More</NavLink>
+    <nav className="bottomnav" aria-label="Main">
+      {items.map((i) => (
+        <NavLink key={i.to} to={i.to} end={i.end} className={i.hero ? 'hero' : undefined}>
+          <span className="ico"><Icon name={i.icon} size={i.hero ? 32 : 26} />{i.badge ? <span className="badge">{i.badge}</span> : null}</span>
+          <span className="nav-label">{i.label}</span>
+        </NavLink>
+      ))}
     </nav>
+  )
+}
+
+function ScrollTop() {
+  const { pathname } = useLocation()
+  useEffect(() => { window.scrollTo?.(0, 0) }, [pathname])
+  return null
+}
+
+function Shell() {
+  const user = useUser()
+  const [, force] = useState(0)
+  const role = user?.role
+  if (role && !welcomed(role)) return <Welcome role={role} onDone={() => force((n) => n + 1)} />
+  return (
+    <>
+      <TopBar />
+      <ScrollTop />
+      <main className="app">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/scan" element={<ScanPage />} />
+          <Route path="/request" element={<RequestPage />} />
+          <Route path="/my-requests" element={<MyRequests />} />
+          <Route path="/requests" element={<RequestsQueue />} />
+          <Route path="/requests/:id" element={<RequestFlow />} />
+          <Route path="/approve" element={<Approve />} />
+          <Route path="/low" element={<RunningLow />} />
+          <Route path="/spend" element={<Spend />} />
+          <Route path="/invoices" element={<InvoicesToPay />} />
+          <Route path="/desk" element={<Desk />} />
+          <Route path="/command" element={<Command />} />
+          <Route path="/orders" element={<Orders />} />
+          <Route path="/shopping" element={<Orders />} />
+          <Route path="/po/:id" element={<PODetail />} />
+          <Route path="/goods-in" element={<GoodsIn />} />
+          <Route path="/finance" element={<Finance />} />
+          <Route path="/stocktake" element={<Stocktake />} />
+          <Route path="/move" element={<Move />} />
+          <Route path="/expiry" element={<Expiry />} />
+          <Route path="/implants" element={<Implants />} />
+          <Route path="/emergency" element={<Emergency />} />
+          <Route path="/locations" element={<Locations />} />
+          <Route path="/catalogue" element={<Catalogue />} />
+          <Route path="/audit" element={<Audit />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="/more" element={<More onWelcome={() => { if (role) setWelcomed(role, false); force((n) => n + 1) }} />} />
+          <Route path="/test-labels" element={<TestLabels />} />
+        </Routes>
+      </main>
+      <BottomNav />
+    </>
   )
 }
 
@@ -104,33 +191,7 @@ export default function App() {
   return (
     <HashRouter>
       <ToastProvider>
-        <TopBar />
-        <main className="app">
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/request" element={<RequestPage />} />
-            <Route path="/requests" element={<RequestsQueue />} />
-            <Route path="/requests/:id" element={<RequestFlow />} />
-            <Route path="/command" element={<Command />} />
-            <Route path="/orders" element={<Orders />} />
-            <Route path="/shopping" element={<Orders />} />
-            <Route path="/po/:id" element={<PODetail />} />
-            <Route path="/goods-in" element={<GoodsIn />} />
-            <Route path="/finance" element={<Finance />} />
-            <Route path="/stocktake" element={<Stocktake />} />
-            <Route path="/move" element={<Move />} />
-            <Route path="/expiry" element={<Expiry />} />
-            <Route path="/implants" element={<Implants />} />
-            <Route path="/emergency" element={<Emergency />} />
-            <Route path="/locations" element={<Locations />} />
-            <Route path="/catalogue" element={<Catalogue />} />
-            <Route path="/audit" element={<Audit />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/more" element={<More />} />
-            <Route path="/test-labels" element={<TestLabels />} />
-          </Routes>
-        </main>
-        <BottomNav />
+        <Shell />
       </ToastProvider>
     </HashRouter>
   )

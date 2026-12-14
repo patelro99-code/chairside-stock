@@ -82,7 +82,7 @@ export function GoodsIn() {
             </div>
           ))}
         </div>
-        <div className="row"><Link className="btn primary" to={`/po/${result.poId}`}>Open the PO</Link><button onClick={() => { setResult(undefined); setParams({}) }}>Next delivery</button></div>
+        <div className="row"><Link className="btn primary" to={`/po/${result.poId}`}>Open the order</Link><button onClick={() => { setResult(undefined); setParams({}) }}>Next delivery</button></div>
       </div>
     )
   }
@@ -90,7 +90,7 @@ export function GoodsIn() {
   return (
     <div>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0 }}>Goods in</h1>
+        <h1 style={{ margin: 0 }}>Delivered</h1>
         <SiteSelect value={siteId} onChange={(s) => { setSiteId(s); setParams({}) }} />
       </div>
       {!po ? (

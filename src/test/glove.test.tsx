@@ -10,7 +10,7 @@ import { useDatabase } from '../lib/db'
 import { seedDemo } from '../lib/seed'
 import { setCurrentUser } from '../lib/repo'
 import { ToastProvider } from '../components/ui'
-import { RequestFlow } from '../pages/Requests'
+import { RequestFlow, RequestsQueue } from '../pages/Requests'
 import { VIBRATION } from '../lib/feedback'
 
 const css = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8')
@@ -61,5 +61,24 @@ describe('nurse request screen', () => {
     fireEvent.click(found)
     expect(await screen.findByText('Done')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Back to requests/ }).className).toMatch(/\bxl\b/)
+  })
+
+  it('nurse fills a request in three taps: the request, found it, done', async () => {
+    render(
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/requests']}>
+          <Routes><Route path="/requests/:id" element={<RequestFlow />} /><Route path="/requests" element={<RequestsQueue />} /></Routes>
+        </MemoryRouter>
+      </ToastProvider>,
+    )
+    let taps = 0
+    const tap = (el: HTMLElement) => { taps++; fireEvent.click(el) }
+    tap((await screen.findAllByText(/Articaine/)).map((e) => e.closest('button.req-tile')).find(Boolean) as HTMLElement)
+    const found = await screen.findByRole('button', { name: /Found it in the room/ })
+    await waitFor(() => expect((found as HTMLButtonElement).disabled).toBe(false))
+    tap(found)
+    tap(await screen.findByRole('button', { name: /Back to requests/ }))
+    expect(await screen.findByText('Requests to fill')).toBeTruthy()
+    expect(taps).toBeLessThanOrEqual(3)
   })
 })

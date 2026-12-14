@@ -59,7 +59,7 @@ export function PODetail() {
 
   return (
     <div>
-      <Link to="/orders?tab=pos" className="muted">← Purchase orders</Link>
+      <Link to="/orders?tab=pos" className="muted">← Orders</Link>
       <div className="row" style={{ justifyContent: 'space-between', marginTop: 6 }}>
         <h1 style={{ margin: 0 }}>{po.ref}</h1>
         <POStatusPill status={po.status} />
@@ -112,7 +112,7 @@ export function PODetail() {
             <button disabled={busy} onClick={() => { const r = prompt('Reason for rejecting?'); if (r) act(() => rejectPO(po.id, r), 'Rejected') }}>Reject</button>
           </> : null}
           {po.status === 'rejected' && canDraft ? <button onClick={() => act(() => reopenPO(po.id), 'Back to draft')}>Edit and resubmit</button> : null}
-          {can('cancelled') && (canApprove || ['draft', 'pending_approval'].includes(po.status)) ? <button className="small" disabled={busy} onClick={() => { const r = prompt('Reason for cancelling?'); if (r) act(() => cancelPO(po.id, r), 'Cancelled') }}>Cancel PO</button> : null}
+          {can('cancelled') && (canApprove || ['draft', 'pending_approval'].includes(po.status)) ? <button className="small" disabled={busy} onClick={() => { const r = prompt('Reason for cancelling?'); if (r) act(() => cancelPO(po.id, r), 'Cancelled') }}>Cancel order</button> : null}
         </div>
       </div>
 
@@ -124,9 +124,9 @@ export function PODetail() {
             <div className="row">
               <button className="primary" disabled={busy} onClick={async () => {
                 setBusy(true)
-                try { const r = await sendPO(po.id); if (r.ok) { cue('ok'); toast('PO emailed') } else { cue('error'); toast(`Email failed: ${r.error}. You can retry.`) } }
+                try { const r = await sendPO(po.id); if (r.ok) { cue('ok'); toast('Order emailed') } else { cue('error'); toast(`Email failed: ${r.error}. You can retry.`) } }
                 catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
-              }}>{po.status === 'send_failed' ? 'Retry email' : 'Email PO'}</button>
+              }}>{po.status === 'send_failed' ? 'Retry email' : 'Email the order'}</button>
               <button onClick={async () => setPreview(poEmail(await poContext(po)))}>Preview email</button>
               <button onClick={async () => download(poFileName(po), poPdf(await poContext(po)), 'application/pdf')}>Download PDF</button>
             </div>

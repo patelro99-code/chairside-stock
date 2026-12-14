@@ -61,12 +61,12 @@ function WorkflowSettings() {
       <div className="card stack">
         <b>Ordering and payment rules</b>
         <div className="row">
-          {field('autoApproveUnderPence', 'Auto-approve POs up to £ (on-contract suppliers)')}
-          {field('ownerApprovalOverPence', 'Owner must approve POs over £')}
+          {field('autoApproveUnderPence', 'Approve orders automatically up to £ (on-contract suppliers)')}
+          {field('ownerApprovalOverPence', 'Owner must approve orders over £')}
           {field('ownerPaymentOverPence', 'Owner must pay invoices over £')}
         </div>
         <div className="row">
-          {field('defaultMin', 'Default reorder point (units)', false)}
+          {field('defaultMin', 'Running low below (units)', false)}
           {field('defaultMax', 'Default top-up level (units)', false)}
           {field('matchTolerancePence', 'Invoice match tolerance £')}
         </div>
@@ -76,7 +76,7 @@ function WorkflowSettings() {
         <b>Email and payments</b>
         <p className="small-text">Email: {emailAdapter.name}. Payments: {paymentAdapter.name}. A real mail provider and payment provider plug in behind these, from a server function that holds the keys.</p>
         {canEdit ? <div className="row">
-          <button className="small" onClick={async () => { await saveSettings({ simulateEmailFailure: true }); toast('The next PO email will fail') }}>Make the next PO email fail</button>
+          <button className="small" onClick={async () => { await saveSettings({ simulateEmailFailure: true }); toast('The next order email will fail') }}>Make the next order email fail</button>
           <button className="small" onClick={async () => { await saveSettings({ simulatePaymentFailure: true }); toast('The next payment will fail') }}>Make the next payment fail</button>
         </div> : null}
       </div>

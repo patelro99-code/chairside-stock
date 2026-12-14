@@ -1,8 +1,8 @@
-// Nurse side of chairside requests, built for gloved hands: one big decision per screen.
-// Queue → "I'm on it" → in the room? → yes: use it / no: cupboard → scan → checks → done.
+// Nurse side of chairside requests, built for gloved hands: one job per screen.
+// Tap a request (it's yours) → found it in the room? → Done.   Or: → cupboard → scan → tick → Done.
 
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import {
@@ -14,55 +14,88 @@ import { resolveScan } from '../lib/lookup'
 import { setQuarantine } from '../lib/repo'
 import { REQUEST_OPEN } from '../lib/machine'
 import { cue } from '../lib/feedback'
-import type { PickIssue } from '../lib/stock'
+import { pickChecks, type PickIssue } from '../lib/stock'
 import { Scanner } from '../components/Scanner'
 import { locationPath, useCan, useToast, useUser } from '../components/ui'
-import { NurseChips, RequestStatusPill, SiteSelect, timeAgo, useSite, useTick } from '../components/workflow'
-import type { Batch, ChairsideRequest } from '../lib/types'
+import { NurseChips, timeAgo, useSite, useTick } from '../components/workflow'
+import { BigTick, Empty, Icon, Problem, Title, firstName, plainIssue } from '../simple/kit'
+import type { Batch, ChairsideRequest, Location, Product, User } from '../lib/types'
 
-export function RequestsQueue() {
-  useTick()
-  const [siteId, setSiteId] = useSite()
-  const data = useLiveQuery(async () => {
+const shortPath = (locations: Location[], id: string) => locationPath(locations, id).split(' › ').slice(1).join(' › ')
+
+/** Tapping a request takes it: the nurse goes straight to "is it in the room?". */
+export function useTake() {
+  const nav = useNavigate()
+  const toast = useToast()
+  const user = useUser()
+  return async (r: ChairsideRequest) => {
+    try {
+      if (r.status === 'requested') await startRoomCheck(r.id, r.version)
+      else if (r.assignedTo && r.assignedTo !== user?.id && r.status !== 'out_of_stock') {
+        const who = await db.users.get(r.assignedTo)
+        toast(`${firstName(who?.name)} is already on this one`)
+      }
+      nav(`/requests/${r.id}`)
+    } catch (e) {
+      cue('error')
+      toast(e instanceof ConflictError ? e.message : (e as Error).message)
+    }
+  }
+}
+
+export function RequestCard({ r, product, room, by, onTake }: { r: ChairsideRequest; product?: Product; room: string; by?: User; onTake: () => void }) {
+  const status = r.status === 'requested' ? 'New' : r.status === 'out_of_stock' ? 'Out of stock' : r.assignedTo ? `${firstName(by?.name)} is on it` : 'In progress'
+  return (
+    <button type="button" className={`req-tile${r.urgent ? ' urgent' : ''}`} onClick={onTake}>
+      <span className="req-tile-main">
+        <b>{r.urgent ? <span className="urgent-tag">Patient waiting</span> : null}{product?.name ?? 'Item'}{r.qty > 1 ? ` ×${r.qty}` : ''}</b>
+        <small>{room} · {timeAgo(r.requestedAt)}</small>
+      </span>
+      <span className={`req-tile-status${r.status === 'requested' ? ' new' : ''}`}>{status}</span>
+      <Icon name="chevron" size={24} className="todo-chev" />
+    </button>
+  )
+}
+
+export function useOpenRequests(siteId: string) {
+  return useLiveQuery(async () => {
     const [rs, products, locations, users] = await Promise.all([
       db.requests.where('siteId').equals(siteId).toArray(), db.products.toArray(), db.locations.toArray(), db.users.toArray(),
     ])
     const open = rs.filter((r) => REQUEST_OPEN.includes(r.status))
-      .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.requestedAt.localeCompare(b.requestedAt))
+      .sort((a, b) => Number(b.urgent) - Number(a.urgent) || Number(a.status === 'out_of_stock') - Number(b.status === 'out_of_stock') || a.requestedAt.localeCompare(b.requestedAt))
     const done = rs.filter((r) => !REQUEST_OPEN.includes(r.status) && r.status !== 'cancelled')
-      .sort((a, b) => (b.fulfilledAt ?? '').localeCompare(a.fulfilledAt ?? '')).slice(0, 5)
+      .sort((a, b) => (b.fulfilledAt ?? '').localeCompare(a.fulfilledAt ?? '')).slice(0, 4)
     return { open, done, products: new Map(products.map((p) => [p.id, p])), locations, users: new Map(users.map((u) => [u.id, u])) }
   }, [siteId])
+}
+
+export function RequestsQueue() {
+  useTick()
+  const [siteId] = useSite()
+  const data = useOpenRequests(siteId)
+  const take = useTake()
   if (!data) return null
   const room = (id: string) => data.locations.find((l) => l.id === id)?.name ?? id
   return (
-    <div>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h1 style={{ margin: 0 }}>Requests</h1>
-        <SiteSelect value={siteId} onChange={setSiteId} />
-      </div>
+    <div className="screen">
+      <Title sub={data.open.length ? 'Tap one to take it.' : undefined}>Requests to fill</Title>
       <NurseChips siteId={siteId} />
-      {!data.open.length ? <div className="card empty">No requests waiting. 👍</div> : null}
-      <div className="stack">
-        {data.open.map((r) => (
-          <Link key={r.id} to={`/requests/${r.id}`} className={`req-card${r.urgent ? ' urgent' : ''}`}>
-            <div className="req-main">
-              <b>{r.urgent ? '⚡ ' : ''}{data.products.get(r.productId)?.name}{r.qty > 1 ? ` ×${r.qty}` : ''}</b>
-              <span>{room(r.roomId)} · {data.users.get(r.requestedBy)?.name.split(' (')[0]} · {timeAgo(r.requestedAt)}</span>
-            </div>
-            <RequestStatusPill status={r.status} />
-            {r.assignedTo ? <span className="muted small-text">{data.users.get(r.assignedTo)?.name.split(' (')[0]}</span> : null}
-          </Link>
-        ))}
-      </div>
+      {!data.open.length ? (
+        <Empty icon="inbox" title="Nothing waiting">When a dentist asks for something, it appears here and your phone buzzes.</Empty>
+      ) : (
+        <div className="s-list">
+          {data.open.map((r) => <RequestCard key={r.id} r={r} product={data.products.get(r.productId)} room={room(r.roomId)} by={r.assignedTo ? data.users.get(r.assignedTo) : undefined} onTake={() => take(r)} />)}
+        </div>
+      )}
       {data.done.length ? (
         <>
-          <h2>Just done</h2>
-          <div className="card">
+          <h2 className="s-h2">Done today</h2>
+          <div className="s-card quiet">
             {data.done.map((r) => (
-              <div className="line" key={r.id}>
-                <div className="name"><b>{data.products.get(r.productId)?.name}</b><small className="muted">{room(r.roomId)} · {r.fulfilledBy ? data.users.get(r.fulfilledBy)?.name.split(' (')[0] : ''} · {timeAgo(r.fulfilledAt ?? r.requestedAt)}</small></div>
-                <RequestStatusPill status={r.status} />
+              <div className="s-row" key={r.id}>
+                <span className="s-row-ico ok"><Icon name="check" size={20} /></span>
+                <span className="s-row-text"><b>{data.products.get(r.productId)?.name}</b><small>{room(r.roomId)} · {firstName(data.users.get(r.fulfilledBy ?? '')?.name)} · {timeAgo(r.fulfilledAt ?? r.requestedAt)}</small></span>
               </div>
             ))}
           </div>
@@ -72,22 +105,9 @@ export function RequestsQueue() {
   )
 }
 
-function BatchLine({ b }: { b?: Batch }) {
-  if (!b) return null
-  return <span className="muted"> · lot {b.lot}{b.expiry ? `, exp ${b.expiry}` : ''}</span>
-}
-
-function IssuePanel({ issues, tone, children }: { issues: PickIssue[]; tone: 'bad' | 'warn'; children?: React.ReactNode }) {
-  return (
-    <div className={`alert ${tone}`} role="alert">
-      <b>{tone === 'bad' ? 'Do not use this item' : 'Check before using'}</b>
-      <ul>{issues.map((i) => <li key={i.code}>{i.message}</li>)}</ul>
-      {children}
-    </div>
-  )
-}
-
 const OVERRIDE_REASONS = ['needed now', 'older stock is elsewhere']
+
+type Picked = { locationId: string; productId: string; batchId?: string; batch?: Batch; issues: PickIssue[] }
 
 export function RequestFlow() {
   const { id = '' } = useParams()
@@ -103,11 +123,10 @@ export function RequestFlow() {
   }, [req?.id, req?.productId])
   const [roomAvail, setRoomAvail] = useState<Availability>()
   const [cup, setCup] = useState<Availability & { storeIds: Set<string> }>()
-  const [picked, setPicked] = useState<{ locationId: string; productId: string; batchId?: string }>()
-  const [blocked, setBlocked] = useState<PickIssue[]>()
-  const [confirm, setConfirm] = useState<PickIssue[]>()
+  const [picked, setPicked] = useState<Picked>()
   const [done, setDone] = useState<FulfilResult>()
   const [busy, setBusy] = useState(false)
+  const [help, setHelp] = useState(false)
 
   useEffect(() => {
     if (!req) return
@@ -117,7 +136,8 @@ export function RequestFlow() {
 
   if (!req || !ctx) return null
   const { product, locations } = ctx
-  const path = (lid: string) => locationPath(locations, lid)
+  const where = (lid: string) => shortPath(locations, lid)
+  const back = () => nav('/requests')
 
   async function run(fn: () => Promise<unknown>, okMsg?: string) {
     setBusy(true)
@@ -126,50 +146,51 @@ export function RequestFlow() {
       if (r && typeof r === 'object' && 'reorder' in (r as FulfilResult)) { setDone(r as FulfilResult); cue('ok') }
       else if (okMsg) { cue('ok'); toast(okMsg) }
     } catch (e) {
-      if (e instanceof PickBlockedError) { setBlocked(e.issues); cue('error') }
-      else if (e instanceof NeedsConfirmError) { setConfirm(e.issues); cue('warn') }
-      else if (e instanceof ConflictError) { cue('error'); toast(e.message); nav('/requests') }
+      if (e instanceof PickBlockedError || e instanceof NeedsConfirmError) { cue(e instanceof PickBlockedError ? 'error' : 'warn'); setPicked((p) => p && { ...p, issues: e.issues }) }
+      else if (e instanceof ConflictError) { cue('error'); toast(e.message); back() }
       else { cue('error'); toast((e as Error).message) }
     } finally { setBusy(false) }
   }
 
+  // A scan is checked on the phone first, so the nurse sees a tick (or a plain-English problem) before anything is saved.
   async function onScan(code: string) {
-    setBlocked(undefined); setConfirm(undefined)
     const r = await resolveScan(code)
-    if (r.kind !== 'product') { cue('error'); toast(r.kind === 'location' ? 'That is a shelf label. Scan the item.' : 'Not in the catalogue'); return }
-    // where is it being taken from? the cupboard spot holding that batch, else the first spot
+    if (r.kind !== 'product') { cue('error'); toast(r.kind === 'location' ? 'That is a shelf label. Scan the box.' : 'We don\'t know that barcode. Try the other code on the box.'); return }
     const spot = cup?.spots.find((s) => s.batch && s.batch.id === r.batch?.id) ?? cup?.spots[0]
-    const pick = { locationId: spot?.locationId ?? req!.roomId, productId: r.product.id, batchId: r.batch?.id }
-    setPicked(pick)
-    await run(() => fulfilFromCupboard(req!.id, pick, req!.version))
+    const issues = pickChecks({
+      expectedProductId: req!.productId, productId: r.product.id, batch: r.batch, trackBatch: !!r.product.trackBatch,
+      alternatives: (cup?.spots ?? []).map((s) => s.batch).filter((b): b is Batch => !!b),
+    })
+    setPicked({ locationId: spot?.locationId ?? req!.roomId, productId: r.product.id, batchId: r.batch?.id, batch: r.batch, issues })
+    cue(issues.some((i) => i.level === 'block') ? 'error' : issues.length ? 'warn' : 'ok')
   }
 
   if (done) {
     const r = done.reorder
+    const ordered = r.created.length || r.merged.length
+    const onOrder = r.positions.find((p) => p.productId === done.request.productId)?.onOrder
     return (
-      <div className="done-screen">
-        <div className="done-tick" aria-hidden>✓</div>
-        <h1>Done</h1>
-        <p><b>{product?.name}</b> ×{done.request.qty} taken from {path(done.request.fromLocationId!)} by {user?.name.split(' (')[0]}.</p>
-        {r.created.length || r.merged.length ? <div className="alert info">Stock is below its reorder point, so it has been added to a draft order. <Link to="/orders">View orders</Link></div>
-          : r.positions.find((p) => p.productId === done.request.productId)?.onOrder ? <p className="muted">Already on order, so nothing extra was ordered.</p> : null}
-        {r.unsourced.length ? <div className="alert warn">No ticked supplier has this in stock. The practice manager needs to source it.</div> : null}
-        <button className="xl primary" onClick={() => nav('/requests')}>Back to requests</button>
+      <div className="screen done-screen">
+        <BigTick />
+        <h1 className="done-title">{product?.name}{done.request.qty > 1 ? ` ×${done.request.qty}` : ''}</h1>
+        <p className="done-sub">Taken from {where(done.request.fromLocationId!)} by {firstName(user?.name)}.</p>
+        {ordered ? <p className="s-note"><Icon name="cart" size={22} /> We're running low, so more has been added to the next order.</p>
+          : onOrder ? <p className="s-note"><Icon name="truck" size={22} /> More is already on its way.</p> : null}
+        {r.unsourced.length ? <Problem title="No supplier has this in stock right now.">The practice manager has been told.</Problem> : null}
+        <button className="xl primary block" aria-label="Done. Back to requests" onClick={back}>Done</button>
       </div>
     )
   }
 
+  const blocks = picked?.issues.filter((i) => i.level === 'block') ?? []
+  const warns = picked?.issues.filter((i) => i.level === 'warn') ?? []
   const open = REQUEST_OPEN.includes(req.status)
   return (
-    <div>
-      <Link to="/requests" className="muted">← Requests</Link>
-      <div className={`card req-head${req.urgent ? ' urgent' : ''}`}>
-        <div className="req-title">{req.urgent ? '⚡ ' : ''}{product?.name}{req.qty > 1 ? ` ×${req.qty}` : ''}</div>
-        <div className="muted">{path(req.roomId)} · {ctx.requester?.name.split(' (')[0]} · {timeAgo(req.requestedAt)}</div>
-        <div style={{ marginTop: 6 }}><RequestStatusPill status={req.status} /></div>
-      </div>
-      {!canFulfil && open ? <div className="banner">Switch to a nurse at the top to fulfil requests.</div> : null}
-      <NurseChips siteId={req.siteId} />
+    <div className="screen">
+      <Title back="/requests" sub={<>{where(req.roomId)} · {firstName(ctx.requester?.name)} · {timeAgo(req.requestedAt)}</>}>
+        {req.urgent ? <span className="urgent-tag">Patient waiting</span> : null}{product?.name}{req.qty > 1 ? ` ×${req.qty}` : ''}
+      </Title>
+      {!canFulfil && open ? <div className="s-note">Switch to a nurse (tap your initials at the top) to fill requests.</div> : null}
 
       {canFulfil && req.status === 'requested' ? (
         <button className="xl primary block" disabled={busy} onClick={() => run(() => startRoomCheck(req.id, req.version))}>I'm on it: check the room</button>
@@ -177,57 +198,72 @@ export function RequestFlow() {
 
       {canFulfil && req.status === 'checking_room' ? (
         <div className="stack">
-          <p className="hint">{roomAvail?.total ? <>The system shows <b>{roomAvail.total}</b> in this room: {roomAvail.spots.map((s) => <span key={s.locationId}>{path(s.locationId)} ({s.qty})<BatchLine b={s.batch} /> </span>)}</> : <>The system shows <b>none</b> in this room.</>}</p>
-          <button className="xl ok block" disabled={busy || !roomAvail?.total} onClick={() => run(() => fulfilFromRoom(req.id, {}, req.version))}>✓ Found it in the room: use {req.qty}</button>
-          <button className="xl block" disabled={busy} onClick={() => run(() => routeToCupboard(req.id, req.version))}>✗ Not in the room: go to the cupboard</button>
+          <p className="s-lead">{roomAvail?.total
+            ? <>Look in <b>{where(roomAvail.spots[0].locationId)}</b>. There should be {roomAvail.total} there.</>
+            : <>We don't think there are any in this room.</>}</p>
+          <button className={`xl block ${roomAvail?.total ? 'primary' : ''}`} disabled={busy || !roomAvail?.total} onClick={() => run(() => fulfilFromRoom(req.id, {}, req.version))}>
+            <Icon name="check" /> Found it in the room
+          </button>
+          <button className={`xl block ${roomAvail?.total ? '' : 'primary'}`} disabled={busy} onClick={() => run(() => routeToCupboard(req.id, req.version))}>
+            Not in the room: get it from the cupboard
+          </button>
         </div>
       ) : null}
 
       {canFulfil && req.status === 'to_cupboard' ? (
         <div className="stack">
-          {cup ? (cup.total ? (
-            <div className="card">
-              <b>Take it from</b>
-              {cup.spots.slice(0, 4).map((s, i) => (
-                <div key={s.locationId} className={`spot${i === 0 ? ' first' : ''}`}>
-                  <span>{i === 0 ? '→ ' : ''}{path(s.locationId)}</span><span className="muted"> · {s.qty} left<BatchLine b={s.batch} /></span>
-                </div>
-              ))}
-              <p className="muted small-text">First-expiry batch shown first.</p>
+          {picked && !picked.issues.length ? (
+            <div className="s-card center">
+              <BigTick />
+              <h2 className="done-title">{product?.name}</h2>
+              <p className="done-sub">Good to use.</p>
+              <button className="xl primary block" disabled={busy} onClick={() => run(() => fulfilFromCupboard(req.id, picked, req.version))}>Done</button>
+              <button className="link-btn" onClick={() => setPicked(undefined)}>Scan again</button>
             </div>
-          ) : <div className="alert bad">None left anywhere on this site, according to the system.</div>) : null}
-          {blocked ? (
-            <IssuePanel issues={blocked} tone="bad">
-              {picked?.batchId && blocked.some((b) => b.code === 'expired' || b.code === 'recalled') ? (
-                <button className="xl danger block" onClick={async () => { await setQuarantine(picked.batchId!, true, blocked.map((b) => b.code).join(', ')); cue('ok'); toast('Batch quarantined. Put it in the quarantine box.'); setBlocked(undefined) }}>Quarantine this batch</button>
+          ) : picked && blocks.length ? (
+            <div className="stack">
+              {blocks.map((i) => { const p = plainIssue(i); return <Problem key={i.code} title={p.title}>{p.detail}</Problem> })}
+              {picked.batchId && blocks.some((b) => b.code === 'expired' || b.code === 'recalled') ? (
+                <button className="xl danger block" onClick={async () => { await setQuarantine(picked.batchId!, true, blocks.map((b) => b.code).join(', ')); cue('ok'); toast('Set aside. Put it in the quarantine box.'); setPicked(undefined) }}>Set this batch aside</button>
               ) : null}
-              <button className="xl block" onClick={() => setBlocked(undefined)}>Scan another</button>
-            </IssuePanel>
-          ) : null}
-          {confirm && picked ? (
-            <IssuePanel issues={confirm} tone="warn">
+              <button className="xl block" onClick={() => setPicked(undefined)}>Scan a different box</button>
+            </div>
+          ) : picked && warns.length ? (
+            <div className="stack">
+              {warns.map((i) => { const p = plainIssue(i); return <Problem key={i.code} title={p.title}>{p.detail}</Problem> })}
               {OVERRIDE_REASONS.map((reason) => (
-                <button key={reason} className="xl ok block" disabled={busy} onClick={() => { setConfirm(undefined); run(() => fulfilFromCupboard(req.id, { ...picked, confirmed: true, reason }, req.version)) }}>Use it: {reason}</button>
+                <button key={reason} className="xl block" disabled={busy} onClick={() => run(() => fulfilFromCupboard(req.id, { ...picked, confirmed: true, reason }, req.version))}>Use it: {reason}</button>
               ))}
-              <button className="xl block" onClick={() => setConfirm(undefined)}>Scan a different one</button>
-            </IssuePanel>
+              <button className="xl primary block" onClick={() => setPicked(undefined)}>Scan a different box</button>
+            </div>
+          ) : (
+            <>
+              {cup?.spots[0] ? <p className="s-lead">Go to <b>{where(cup.spots[0].locationId)}</b> and scan the box.</p>
+                : cup ? <Problem title="We think there are none left on this site.">Check anyway. If there really are none, tap "Can't find it".</Problem> : null}
+              <Scanner autoStart compact hint={`Scan the ${product?.name ?? 'box'}`} paused={busy} onScan={onScan} />
+            </>
+          )}
+          {!picked ? (
+            help ? (
+              <div className="stack">
+                {cup?.spots[0] && !product?.trackBatch ? (
+                  <button className="xl block" disabled={busy} onClick={() => { const s = cup.spots[0]; run(() => fulfilFromCupboard(req.id, { locationId: s.locationId, productId: req.productId, batchId: s.batch?.id }, req.version)) }}>Took one without scanning</button>
+                ) : null}
+                <button className="xl bad-outline block" disabled={busy} onClick={() => run(() => markOutOfStock(req.id, req.version), 'The dentist has been told. More is on order.')}>There are none in the cupboard</button>
+              </div>
+            ) : <button className="link-btn" onClick={() => setHelp(true)}>Can't find it?</button>
           ) : null}
-          {!blocked && !confirm ? <Scanner hint={`Scan the ${product?.name ?? 'item'} you are taking`} paused={busy} onScan={onScan} /> : null}
-          {cup?.spots[0] && !product?.trackBatch ? (
-            <button className="xl block" disabled={busy} onClick={() => { const s = cup.spots[0]; const pick = { locationId: s.locationId, productId: req.productId, batchId: s.batch?.id }; setPicked(pick); run(() => fulfilFromCupboard(req.id, pick, req.version)) }}>Took one without scanning</button>
-          ) : null}
-          <button className="xl bad-outline block" disabled={busy} onClick={() => run(() => markOutOfStock(req.id, req.version), 'Dentist told: out of stock. It is on order.')}>None in the cupboard either</button>
         </div>
       ) : null}
 
       {canFulfil && req.status === 'out_of_stock' ? (
         <div className="stack">
-          <div className="alert bad">Out of stock. The item has been checked against open orders and added to a draft if needed.</div>
-          <button className="xl block" onClick={() => run(() => retryFromCupboard(req.id), 'Back to the cupboard step')}>Found some: try again</button>
+          <Problem title="Out of stock.">The dentist has been told and more is on order.</Problem>
+          <button className="xl block" onClick={() => run(() => retryFromCupboard(req.id), 'OK, scan it from the cupboard')}>Found some after all</button>
         </div>
       ) : null}
 
-      {open ? <button className="small" style={{ marginTop: 16 }} onClick={() => run(() => cancelRequest(req.id, 'Cancelled by nurse'), 'Request cancelled').then(() => nav('/requests'))}>Cancel request</button> : null}
+      {open && canFulfil ? <button className="link-btn muted" onClick={() => run(() => cancelRequest(req.id, 'Cancelled by nurse'), 'Request cancelled').then(back)}>Cancel this request</button> : null}
     </div>
   )
 }

@@ -17,7 +17,7 @@ const BOARD: { title: string; statuses: POStatus[] }[] = [
   { title: 'Approval', statuses: ['pending_approval'] },
   { title: 'To send', statuses: ['approved', 'sending', 'send_failed'] },
   { title: 'With supplier', statuses: ['sent', 'acknowledged', 'dispatched'] },
-  { title: 'Goods in', statuses: ['part_received', 'received'] },
+  { title: 'Delivered', statuses: ['part_received', 'received'] },
 ]
 
 export function Command() {
@@ -69,7 +69,7 @@ export function Command() {
         </section>
 
         <section className="panel">
-          <header><b>Below reorder point</b><Link to="/orders">Reorder</Link></header>
+          <header><b>Running low</b><Link to="/orders">Reorder</Link></header>
           <table className="small-text"><thead><tr><th>Item</th><th className="num">Have</th><th className="num">On order</th><th className="num">Min</th></tr></thead>
             <tbody>{d.low.slice(0, 10).map((p) => (
               <tr key={p.productId} className={p.toOrder ? 'row-due' : ''}><td>{pname(p.productId)}</td><td className="num">{p.onHand}</td><td className="num">{p.onOrder || ''}</td><td className="num">{p.min}</td></tr>
@@ -89,7 +89,7 @@ export function Command() {
         </section>
 
         <section className="panel wide">
-          <header><b>Purchase orders</b><Link to="/orders?tab=pos">All</Link></header>
+          <header><b>Orders</b><Link to="/orders?tab=pos">All</Link></header>
           <div className="board">
             {BOARD.map((col) => {
               const list = d.pos.filter((p) => col.statuses.includes(p.status))
@@ -124,7 +124,7 @@ export function Command() {
         </section>
 
         <section className="panel">
-          <header><b>Goods inward</b><Link to="/goods-in">Book in</Link></header>
+          <header><b>Delivered</b><Link to="/goods-in">Book in</Link></header>
           {d.pos.filter((p) => ['sent', 'acknowledged', 'dispatched', 'part_received'].includes(p.status)).map((p) => (
             <div key={p.id} className="cmd-row"><span>{p.ref} · {sname(p.supplierId)} <span className="muted">{p.expectedBy ? `· due ${p.expectedBy}` : ''}</span></span><POStatusPill status={p.status} /></div>
           ))}

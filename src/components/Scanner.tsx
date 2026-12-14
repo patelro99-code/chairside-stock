@@ -14,6 +14,10 @@ interface Props {
   /** Pause camera decoding (e.g. while a dialog is open). */
   paused?: boolean
   hint?: string
+  /** Open the camera straight away (the nurse's Scan screens). */
+  autoStart?: boolean
+  /** Fewer controls: no last-scan line, and the camera switch and photo fallback as small links. */
+  compact?: boolean
 }
 
 const PREF = 'cs.camera'
@@ -41,10 +45,10 @@ function cameraError(e: unknown): string {
   return e instanceof Error ? e.message : 'camera not available'
 }
 
-export function Scanner({ onScan, paused, hint }: Props) {
+export function Scanner({ onScan, paused, hint, autoStart, compact }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const trackRef = useRef<MediaStreamTrack | undefined>(undefined)
-  const [camera, setCamera] = useState(() => { try { return localStorage.getItem(PREF) === 'on' } catch { return false } })
+  const [camera, setCamera] = useState(() => { if (autoStart) return true; try { return localStorage.getItem(PREF) === 'on' } catch { return false } })
   const [ready, setReady] = useState(false)
   const [error, setError] = useState<string>()
   const [manual, setManual] = useState('')
@@ -189,8 +193,8 @@ export function Scanner({ onScan, paused, hint }: Props) {
           </div>
         </div>
       ) : null}
-      <div className="row">
-        <button type="button" className={camera ? '' : 'primary'} onClick={() => toggleCamera(!camera)} style={{ flex: 1 }}>
+      <div className={compact ? 'row scan-mini' : 'row'}>
+        <button type="button" className={camera || compact ? '' : 'primary'} onClick={() => toggleCamera(!camera)} style={{ flex: 1 }}>
           {camera ? 'Stop camera' : 'Scan with camera'}
         </button>
         <label className={`btn photo${busy ? ' busy' : ''}`}>
@@ -198,9 +202,9 @@ export function Scanner({ onScan, paused, hint }: Props) {
           <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { fromPhoto(e.target.files?.[0]); e.target.value = '' }} />
         </label>
       </div>
-      {lastCode ? <div className="muted scan-last" aria-live="polite">Last scan: <code>{lastCode.replace(/\u001d/g, '␝')}</code></div> : null}
+      {lastCode && !compact ? <div className="muted scan-last" aria-live="polite">Last scan: <code>{lastCode.replace(/\u001d/g, '␝')}</code></div> : null}
       {error ? <div className="banner">Camera: {error}. You can also type the code or use a handheld scanner.</div> : null}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); if (manual.trim()) { emit(manual.trim(), false); setManual('') } }}>
+      <form className={compact ? 'row scan-mini' : 'row'} onSubmit={(e) => { e.preventDefault(); if (manual.trim()) { emit(manual.trim(), false); setManual('') } }}>
         <input aria-label="Barcode" placeholder={camera ? 'Or type / handheld scanner' : (hint ?? 'Scan or type a barcode, then Enter')} value={manual} onChange={(e) => setManual(e.target.value)} style={{ flex: 1 }} inputMode="text" autoCapitalize="characters" autoComplete="off" />
         <button className="small" type="submit">Add</button>
       </form>

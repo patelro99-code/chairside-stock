@@ -88,13 +88,13 @@ async function nextRef(siteId: string) {
 }
 
 function move(po: PurchaseOrder, to: POStatus, user: User | { id: string }, note?: string): PurchaseOrder {
-  assertTransition(PO_FLOW, po.status, to, 'purchase order')
+  assertTransition(PO_FLOW, po.status, to, 'order')
   return { ...po, status: to, version: po.version + 1, history: [...po.history, { at: nowIso(), userId: user.id, from: po.status, to, note }] }
 }
 
 async function loadPO(id: string, expectedVersion?: number) {
   const po = await db.pos.get(id)
-  if (!po) throw new Error('Purchase order not found')
+  if (!po) throw new Error('Order not found')
   if (expectedVersion !== undefined && po.version !== expectedVersion) throw new ConflictError('This order was changed by someone else. Refresh and try again.')
   return po
 }
