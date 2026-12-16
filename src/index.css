@@ -703,3 +703,12 @@ html.glove .v-chip { min-height: 56px; }
 .s-card.problem { border: 2px solid var(--bad); background: var(--bad-soft); color: var(--bad-text); }
 .s-card.warn-card { border: 2px solid var(--wait); background: var(--wait-soft); color: var(--wait-text); }
 .pilot-effort { margin-top: 14px; overflow-x: auto; }
+
+/* v5 M4: top-up shelves */
+.fill-bar { height: 10px; border-radius: var(--pill); background: var(--surface); overflow: hidden; }
+.fill-bar span { display: block; height: 100%; background: var(--go); transform-origin: left; }
+.fill-bar.low span { background: var(--wait); }
+.shelf-card.low { border-color: var(--wait); }
+.end-row .grow { flex: 1; min-width: 140px; }
+.photo-btn { cursor: pointer; }
+.s-card.note-card { background: var(--brand-soft); color: var(--ink); }

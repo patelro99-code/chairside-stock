@@ -17,6 +17,7 @@ import { StartChoice } from './Start'
 import { LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
 import { TodayFeed } from './Today'
+import { useShelves } from './Shelves'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -74,7 +75,10 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
   const t = useLiveQuery(() => loadTodo(user, siteId), [user?.id, siteId])
   const tomorrow = useReadiness(siteId)
   const x = useLiveQuery(() => loadClinicExtras(user, siteId), [user?.id, siteId])
+  const shelves = useShelves(siteId)
   if (!t) return null
+  const shelvesDue = shelves?.shelves.filter((s) => s.due).length ?? 0
+  const shelvesLow = shelves?.shelves.filter((s) => s.belowHalf).length ?? 0
   const manager = role === 'manager' || role === 'owner'
   const payer = role === 'finance' || role === 'owner'
   const rows = [
@@ -89,6 +93,8 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
     role === 'finance' && t.waitingForManager ? <Todo key="wait" to="/invoices" icon="clock" title={`${plural(t.waitingForManager, 'invoice')} with the manager`} sub="You'll see them once checked" count={t.waitingForManager} /> : null,
     manager && t.runningLow ? <Todo key="low" to="/low" icon="low" title={`${plural(t.runningLow, 'item')} running low`} sub={t.notOrdered ? `${t.notOrdered} not ordered yet` : 'All already on order'} count={t.runningLow} tone={t.notOrdered ? 'urgent' : undefined} /> : null,
     role !== 'finance' && role !== 'dentist' && role !== 'associate' && t.deliveries ? <Todo key="del" to="/goods-in" icon="truck" title={`${plural(t.deliveries, 'delivery', 'deliveries')} to check in`} sub="Scan boxes as they arrive" count={t.deliveries} /> : null,
+    role === 'nurse' && shelvesDue ? <Todo key="shelf" to="/shelves" icon="box" title={`Weekly shelf check: ${plural(shelvesDue, 'shelf', 'shelves')}`} sub="About 30 seconds each" count={shelvesDue} /> : null,
+    (role === 'nurse' || manager) && shelvesLow ? <Todo key="low-shelf" to="/shelves" icon="low" tone="urgent" title={`${plural(shelvesLow, 'top-up shelf', 'top-up shelves')} below half`} sub="Top up from the store" count={shelvesLow} /> : null,
     role === 'nurse' && t.expiring ? <Todo key="exp" to="/expiry" icon="calendar" title={`${plural(t.expiring, 'batch', 'batches')} running out this week`} sub="Use these first" count={t.expiring} /> : null,
     manager || role === 'finance' ? <Todo key="spend" to="/spend" icon="pound" title="Spend this month" sub={money(t.spendThisMonthPence)} /> : null,
   ].filter(Boolean)

@@ -40,6 +40,7 @@ import { InstallReportPage } from './install/Report'
 import { LevelsPage } from './simple/Suggestions'
 import { KitsPage } from './simple/Kits'
 import { TodayPage } from './simple/Today'
+import { ShelfCheckPage, ShelvesPage } from './simple/Shelves'
 import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
@@ -120,6 +121,7 @@ const MORE: MoreItem[] = [
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
   { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
   { to: '/today', icon: 'calendar', title: 'Today', sub: 'Appointments and their kits', roles: [...BOSS, 'dentist', 'associate', 'nurse'] },
+  { to: '/shelves', icon: 'box', title: 'Top-up shelves', sub: 'Weekly check and restock', roles: [...BOSS, 'nurse'] },
   { to: '/settings/kits', icon: 'list', title: 'Kits', sub: 'What each treatment uses', roles: [...BOSS, 'dentist', 'associate', 'nurse'] },
   { to: '/settings', icon: 'gear', title: 'Settings', sub: 'Limits, data and sync' },
 ]
@@ -235,6 +237,8 @@ function ClinicShell() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/settings/kits" element={<KitsPage />} />
           <Route path="/today" element={<TodayPage />} />
+          <Route path="/shelves" element={<ShelvesPage />} />
+          <Route path="/shelves/:id/check" element={<ShelfCheckPage />} />
           <Route path="/more" element={<More onWelcome={() => { if (role) setWelcomed(role, false); force((n) => n + 1) }} />} />
           <Route path="/test-labels" element={<TestLabels />} />
           <Route path="*" element={<Navigate to="/" replace />} />

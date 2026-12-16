@@ -81,7 +81,7 @@ describe('kit templates', () => {
     const reset = await resetKitTemplate(t.id)
     expect(reset.editedBy).toBeUndefined()
     expect(reset.lines.find((l) => l.match === 'paper point cell')!.perCase).toBe(2)
-    expect((await db.audit.toArray()).filter((a) => a.entityId === t.id).map((a) => a.action)).toEqual(['kit_edited', 'kit_reset'])
+    expect((await db.audit.orderBy('seq').toArray()).filter((a) => a.entityId === t.id).map((a) => a.action)).toEqual(['kit_edited', 'kit_reset'])
     expect((await db.outbox.toArray()).some((o) => o.table === 'kit_templates')).toBe(true)
   })
 })

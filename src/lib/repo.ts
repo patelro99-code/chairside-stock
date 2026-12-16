@@ -8,11 +8,12 @@ import { DEFAULT_SETTINGS } from './pricing'
 import { assertTransition, APPOINTMENT_FLOW, apptStatus, TransitionError, UNDO_DONE_HOURS } from './machine'
 import { standardKitTemplates, templateFor, lineProducts, lineLabel, usageModeOf } from './kits'
 import { deductionPlaces, kitMovementId, planDeduction, returnPlan, takeFrom, usableLots, type DeductionPlan } from './backflush'
-import { deriveLevels, pickChecks, type PickIssue } from './stock'
+import { deriveLevels, pickChecks, siteOf, type PickIssue } from './stock'
+import { restockPlan, shelfStatus } from './topup'
 import type {
   AppNotification, AuditEntry, Batch, ImplantRecord, Location, Movement, PracticeSupplierAccount, Product, PurchaseOrder, Settings,
   StockLevelRule, Supplier, SupplierItem, SupplierUser, User, InstallerUser, InstallScope, InstallGrant,
-  Appointment, AppointmentStatus, KitTemplate, KitTemplateLine, AppointmentLog,
+  Appointment, AppointmentStatus, KitTemplate, KitTemplateLine, AppointmentLog, ShelfCheck,
 } from './types'
 
 export const PRACTICE_ID = 'practice-demo'
@@ -194,7 +195,7 @@ export interface CountLine { productId: string; batchId?: string; qty: number }
  * v4: opts.groupId groups the counts of a whole install (the install session id). An installer may save counts only
  * with an active grant that has the opening_counts scope for the location's site.
  */
-export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number, opts: { groupId?: string } = {}) {
+export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number, opts: { groupId?: string; source?: Movement['source'] } = {}) {
   const who = await currentPrincipal()
   const u: { id: string } = who?.kind === 'installer' ? (await requireInstaller('opening_counts', await siteIdOf(locationId))).user : await requireUser('stocktake')
   const groupId = opts.groupId ?? uid()
@@ -203,7 +204,7 @@ export async function saveStocktake(locationId: string, lines: CountLine[], phot
     for (const l of lines) {
       const m: Movement = {
         id: uid(), practiceId: PRACTICE_ID, locationId, productId: l.productId, batchId: l.batchId,
-        type: 'count', qty: l.qty, groupId, photoId, userId: u.id, at,
+        type: 'count', qty: l.qty, groupId, photoId, userId: u.id, at, ...(opts.source ? { source: opts.source } : {}),
       }
       await write('movements', m)
     }
@@ -631,6 +632,59 @@ export async function scanForAppointment(appointmentId: string, match: string, p
   for (const set of places) { from = usableLots(movements, batches, set, opts.now).find((l) => l.batchId === batch.id)?.locationId; if (from) break }
   const record = await recordImplant({ caseRef: caseRefFor(a.id), productId, batchId: batch.id, siteId: a.siteId }, from, { appointmentId: a.id })
   return { record, warnings: warns, from }
+}
+
+// ---------- v5: top-up shelves ----------
+
+/**
+ * Fill a top-up shelf back to its fill-to levels from the site's store: transfers with source 'restock'. The store
+ * side keeps its lot (first-expiry-first); the shelf side is held without a lot, because top-up items are counted by
+ * the shelf, never traced. Returns what could not be covered, so the nurse knows to order or borrow.
+ */
+export async function restockShelf(shelfId: string, opts: { now?: Date } = {}) {
+  const u = await requireUser('transfer')
+  const now = opts.now ?? new Date()
+  return tx(async () => {
+    const [locations, rules, movements, batches] = await Promise.all([db.locations.toArray(), db.rules.toArray(), db.movements.toArray(), db.batches.toArray()])
+    const shelf = locations.find((l) => l.id === shelfId)
+    if (!shelf?.topUp) throw new Error('That is not a top-up shelf')
+    const status = shelfStatus(shelf, rules, deriveLevels(movements))
+    const plan = restockPlan(shelf, status, locations, movements, batches, now)
+    const groupId = `restock:${uid()}`
+    const at = now.toISOString()
+    const rows: Movement[] = []
+    for (const m of plan.moves) {
+      const base = { practiceId: PRACTICE_ID, productId: m.productId, groupId, userId: u.id, at, source: 'restock' as const, note: 'Top-up shelf restock' }
+      const out: Movement = { ...base, id: uid(), locationId: m.fromId, batchId: m.batchId, type: 'transfer_out', qty: -m.qty }
+      const inn: Movement = { ...base, id: uid(), locationId: shelfId, type: 'transfer_in', qty: m.qty }
+      await write('movements', out); await write('movements', inn); rows.push(out, inn)
+    }
+    await audit(u, 'restock', 'location', shelfId, `${plan.moves.length} lines from the store${plan.short.length ? `; store short of ${plan.short.length} items` : ''}`)
+    return { moves: rows, short: plan.short }
+  })
+}
+
+/**
+ * The weekly shelf check. The nurse sees what the shelf should hold now; "Looks right" saves that as the count, or
+ * they change a number (or a photo suggests numbers, which they confirm: A1, A8). Saved as 'count' movements with
+ * source 'shelf_check' through saveStocktake, plus a ShelfCheck row for the week. What the count is short of the
+ * previous level plus restocks is the shelf's use: the one place top-up use enters demand.
+ */
+export async function saveShelfCheck(shelfId: string, lines: { productId: string; qty: number; shown: number }[], opts: { method?: ShelfCheck['method']; seconds?: number; now?: Date } = {}) {
+  const u = await requireUser('stocktake')
+  const locations = await db.locations.toArray()
+  const shelf = locations.find((l) => l.id === shelfId)
+  if (!shelf?.topUp) throw new Error('That is not a top-up shelf')
+  return tx(async () => {
+    const groupId = await saveStocktake(shelfId, lines.map((l) => ({ productId: l.productId, qty: Math.max(0, Math.round(l.qty)) })), undefined, opts.seconds, { source: 'shelf_check' })
+    const check: ShelfCheck = {
+      id: uid(), locationId: shelfId, siteId: siteOf(locations, shelfId) ?? '', at: (opts.now ?? new Date()).toISOString(), by: u.id,
+      method: opts.method ?? 'count', lines: lines.length, changed: lines.filter((l) => l.qty !== l.shown).length,
+      seconds: opts.seconds !== undefined ? Math.max(0, Math.round(opts.seconds)) : undefined, groupId,
+    }
+    await write('shelfChecks', check)
+    return check
+  })
 }
 
 /** Current stock at a place for a product (all batches). */

@@ -75,7 +75,11 @@ export function demandSeries(movements: Movement[], now = Date.now(), maxDays = 
       case 'waste': if (inWindow) s.excluded.waste += Math.abs(m.qty); break
       case 'return_out': if (inWindow) s.excluded.returned += Math.abs(m.qty); break
       case 'transfer_in': case 'transfer_out': if (inWindow) s.excluded.transferred += Math.abs(m.qty); break
-      case 'adjust': if (inWindow) s.excluded.adjusted += Math.abs(m.qty); break
+      case 'adjust':
+        // v5: kit not used (end check) or an undone Done hands the kit's use back, so it nets out of demand.
+        if ((m.source === 'kit' || m.source === 'end_check') && m.appointmentId) { if (inWindow) { add(dayIndex(m.at, start), -m.qty); s.scanned -= m.qty } }
+        else if (inWindow) s.excluded.adjusted += Math.abs(m.qty)
+        break
     }
     level.set(k, (level.get(k) ?? 0) + m.qty)
   }
