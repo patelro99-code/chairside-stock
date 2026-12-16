@@ -2,7 +2,7 @@
 // and one Done button. Batch, expiry and recall only come up when something is wrong, in red.
 // If a dentist has asked for that item, Done fills their request; otherwise Done logs one used.
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
@@ -20,6 +20,9 @@ import { BigTick, Icon, Problem, Title, firstName, plainIssue } from './kit'
 import type { Batch, ChairsideRequest, Product } from '../lib/types'
 import { needsLevelPrompt } from '../lib/levels'
 import { LevelPromptSheet } from './Levels'
+import { identifyByPhoto, fingerprintOf, rememberPick, type IdentifyOutcome } from '../lib/identify'
+import { preparePhoto, photoHash, toBase64 } from '../lib/imagePrep'
+import { CONFIDENCE_TEXT, confidenceWord, DEMO_NOTE, demoSamples, isSimulated } from '../lib/vision'
 
 interface Result {
   product: Product
@@ -43,12 +46,51 @@ export function ScanPage() {
   const [count, setCount] = useState(0)
   const [ask, setAsk] = useState<{ productId: string; name: string; locationId?: string }>()
   const site = useLiveQuery(() => db.locations.get(siteId), [siteId])
+  // v4 identify by photo: offered by a button, and nudged after 3 seconds with no barcode.
+  const [nudge, setNudge] = useState(false)
+  const [photo, setPhoto] = useState<{ url: string; hash: string; embedding: number[]; blob: Blob; outcome?: IdentifyOutcome }>()
+  const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (res || photo) return
+    setNudge(false)
+    const t = setTimeout(() => setNudge(true), 3000)
+    return () => clearTimeout(t)
+  }, [res, photo, count])
+
+  async function identify(blob: Blob, prepared: boolean) {
+    setBusy(true)
+    try {
+      const p = prepared ? undefined : await preparePhoto(blob)
+      const finalBlob = p?.blob ?? blob
+      const base64 = p?.base64 ?? toBase64(new Uint8Array(await finalBlob.arrayBuffer()))
+      const hash = p?.hash ?? photoHash(base64)
+      const embedding = await fingerprintOf(finalBlob).catch(() => [] as number[])
+      const url = URL.createObjectURL(finalBlob)
+      setPhoto({ url, hash, embedding, blob: finalBlob })
+      const outcome = await identifyByPhoto({ siteId, base64, hash, embedding })
+      setPhoto({ url, hash, embedding, blob: finalBlob, outcome })
+      cue(outcome.candidates.length ? 'ok' : 'warn')
+    } catch { cue('error'); toast("Can't tell from the picture. Search by name.") } finally { setBusy(false) }
+  }
+
+  async function pickFromPhoto(product: Product) {
+    if (!photo) return
+    await rememberPick({ productId: product.id, hash: photo.hash, embedding: photo.embedding, personalData: photo.outcome?.retake, siteId, blob: photo.blob })
+    URL.revokeObjectURL(photo.url)
+    setPhoto(undefined)
+    await showProduct(product, undefined, 'photo')
+  }
 
   async function onScan(code: string) {
     setUnknown(false)
     const r = await resolveScan(code)
     if (r.kind === 'location') { cue('warn'); toast(`That's the label for ${r.location.name}. Scan a box.`); return }
     if (r.kind !== 'product') { cue('error'); setUnknown(true); return }
+    await showProduct(r.product, r.batch, 'barcode')
+  }
+
+  async function showProduct(product: Product, batch: Batch | undefined, source: 'barcode' | 'photo') {
+    const r = { product, batch }
     const [avail, locations, requests, users] = await Promise.all([
       availability(siteId, r.product.id), db.locations.toArray(), db.requests.where('siteId').equals(siteId).toArray(), db.users.toArray(),
     ])
@@ -57,7 +99,7 @@ export function ScanPage() {
     const locationId = spot?.locationId ?? fallback?.id
     const issues = pickChecks({
       expectedProductId: r.product.id, productId: r.product.id, batch: r.batch, trackBatch: !!r.product.trackBatch,
-      alternatives: avail.spots.map((s) => s.batch).filter((b): b is Batch => !!b),
+      alternatives: avail.spots.map((s) => s.batch).filter((b): b is Batch => !!b), source,
     })
     const request = requests.filter((q) => q.productId === r.product.id && REQUEST_OPEN.includes(q.status) && q.status !== 'out_of_stock')
       .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.requestedAt.localeCompare(b.requestedAt))[0]
@@ -100,10 +142,34 @@ export function ScanPage() {
   return (
     <div className="screen">
       <Title sub={count ? `${count} scanned at ${site?.name ?? 'this site'}` : `Point the camera at the box. ${site?.name ?? ''}`}>Scan</Title>
-      {!res ? (
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) identify(f, false); e.target.value = '' }} />
+      {!res && photo ? (
+        <div className="stack">
+          <div className="photo-wrap"><img src={photo.url} alt="The box you photographed" style={{ maxHeight: 220, objectFit: 'contain' }} /></div>
+          {isSimulated() ? <p className="s-note">{DEMO_NOTE}</p> : null}
+          {!photo.outcome ? <p className="s-note">Looking…</p> : photo.outcome.candidates.length ? (
+            <>
+              <h2 className="s-h2">Which one is it?</h2>
+              <div className="match-grid">
+                {photo.outcome.candidates.map((c) => (
+                  <button key={c.product.id} className="match" disabled={busy} onClick={() => pickFromPhoto(c.product)}>
+                    <MatchThumb productId={c.product.id} name={c.product.name} />
+                    <span style={{ flex: 1 }}><b>{c.product.name}</b><br /><small className="muted">{c.product.unit}{c.source === 'practice' ? ' · from your own photos' : ''}</small></span>
+                    <span className={`conf ${confidenceWord(c.confidence)}`}>{CONFIDENCE_TEXT[confidenceWord(c.confidence)]}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : <Problem title={photo.outcome.message ?? "Can't tell from the picture."}>{photo.outcome.retake ? undefined : 'Search by name instead.'}</Problem>}
+          <button className="xl block" onClick={() => { URL.revokeObjectURL(photo.url); setPhoto(undefined) }}>{photo.outcome?.candidates.length ? 'None of these: scan again' : 'Back to scanning'}</button>
+          {photo.outcome && !photo.outcome.candidates.length ? <NameSearch onPick={pickFromPhoto} /> : null}
+        </div>
+      ) : !res ? (
         <>
           {unknown ? <Problem title="We don't know that barcode.">Try the other code on the box, or ask your manager to add it to the list.</Problem> : null}
           <Scanner autoStart compact hint="Point at the barcode" paused={busy} onScan={onScan} />
+          <button className={`xl block${nudge ? ' primary' : ''}`} disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="scan" size={24} /> {nudge ? 'No barcode? Take a photo instead' : 'Identify by photo'}</button>
+          {isSimulated() && nudge ? <div className="row">{demoSamples('identify').map((d) => <button key={d.url} className="small" disabled={busy} onClick={async () => identify(await (await fetch(d.url)).blob(), true)}>Sample: {d.label}</button>)}</div> : null}
         </>
       ) : blocks.length ? (
         <div className="stack">
@@ -132,6 +198,36 @@ export function ScanPage() {
       <div className="scan-more">
         <button className="link-btn" onClick={() => nav('/move')}><Icon name="move" size={22} /> Moving it to another room?</button>
       </div>
+    </div>
+  )
+}
+
+/** A thumbnail from the practice's own reference photo of the product, if there is one. */
+function MatchThumb({ productId, name }: { productId: string; name: string }) {
+  const [url, setUrl] = useState<string>()
+  useEffect(() => {
+    let made: string | undefined
+    db.productReferences.where('productId').equals(productId).last().then(async (r) => {
+      const ph = r?.blobId ? await db.photos.get(r.blobId) : undefined
+      if (ph) { made = URL.createObjectURL(ph.bytes ? new Blob([ph.bytes], { type: 'image/jpeg' }) : ph.blob); setUrl(made) }
+    })
+    return () => { if (made) URL.revokeObjectURL(made) }
+  }, [productId])
+  return url ? <img src={url} alt="" /> : <span className="thumb" aria-hidden="true">{name.slice(0, 1)}</span>
+}
+
+/** "Search by name" when the picture can't tell. Picking an item here is treated like a photo: no lot. */
+function NameSearch({ onPick }: { onPick: (p: Product) => void }) {
+  const [q, setQ] = useState('')
+  const hits = useLiveQuery(async () => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    return (await db.products.toArray()).filter((p) => !p.archived && words.every((w) => `${p.name} ${p.brand ?? ''}`.toLowerCase().includes(w))).slice(0, 5)
+  }, [q])
+  return (
+    <div className="stack">
+      <input className="xl-input" placeholder="Search by name" aria-label="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="match-grid">{(hits ?? []).map((p) => <button key={p.id} className="match" onClick={() => onPick(p)}><span className="thumb" aria-hidden="true">{p.name.slice(0, 1)}</span><span><b>{p.name}</b><br /><small className="muted">{p.unit}</small></span></button>)}</div>
     </div>
   )
 }

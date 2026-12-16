@@ -17,9 +17,9 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('dialog', (d) => d.accept(d.type() === 'prompt' ? d.defaultValue() || 'Store room' : undefined))
   const log = (...a) => console.log('•', ...a)
-  const shot = async (name, full = false) => {
-    await p.waitForTimeout(500)
-    const h = await p.addStyleTag({ content: '.toast{display:none!important}' + (full ? '.bottomnav{display:none!important}.sticky-bottom{position:static!important}' : '') })
+  const shot = async (name, full = false, keepToast = false) => {
+    await p.waitForTimeout(keepToast ? 150 : 500)
+    const h = await p.addStyleTag({ content: (keepToast ? '.x{}' : '.toast{display:none!important}') + (full ? '.bottomnav{display:none!important}.sticky-bottom{position:static!important}' : '') })
     await p.screenshot({ path: `${OUT}/${name}.png`, fullPage: full }); log('screenshot', name)
     await h.evaluate((n) => n.remove())
   }
@@ -33,6 +33,32 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
 
   await p.goto(`${BASE}/`)
   await p.waitForSelector('select[aria-label="Signed in as"]')
+
+  if (step('learn')) {
+    // A learned level suggestion on the manager's Home, accepted.
+    await as('u-pm', '/')
+    const card = p.locator('.s-card', { hasText: 'New level suggested' }).first()
+    await card.waitFor({ timeout: 8000 })
+    log('suggestion:', (await card.innerText()).replace(/\n/g, ' | ').slice(0, 200))
+    await shot('05-level-suggestion')
+    await card.getByRole('button', { name: 'Accept' }).click(); await p.waitForTimeout(300)
+    await shot('06-level-suggestion-accepted', false, true)
+    log('accept ->', await toast())
+  }
+
+  if (step('identify')) {
+    // Identify by photo: the nurse's Scan offers a photo after 3 seconds with no barcode.
+    await as('u-nurse', '/scan')
+    await p.waitForTimeout(3600)
+    await p.getByRole('button', { name: /No barcode\? Take a photo instead/ }).waitFor({ timeout: 4000 })
+    await p.getByRole('button', { name: /Sample: A box of gloves/ }).click()
+    await p.getByText('Which one is it?').waitFor({ timeout: 8000 })
+    await shot('07-identify-by-photo')
+    log('matches:', (await p.locator('.match b').allInnerTexts()).join(' | '))
+    await p.locator('.match').first().click(); await p.waitForTimeout(1000)
+    log('after pick:', (await p.locator('main').innerText()).split('\n').slice(0, 4).join(' | '))
+    await shot('08-identify-picked')
+  }
 
   if (step('install')) {
     // 1. Empty practice: the manager sees the start choice.
@@ -74,6 +100,21 @@ const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
     // 3. Install report, as the manager (values shown).
     await as('u-pm', '/install/report')
     await shot('04-install-report', true)
+  }
+
+  if (step('asyougo')) {
+    // As you go: empty practice, start now; the nurse scans gloves, taps Done, and is asked once how many to keep.
+    await as('u-pm', '/settings')
+    await p.getByRole('button', { name: 'Start an empty demo practice' }).click(); await p.waitForTimeout(1500)
+    await as('u-pm', '/')
+    await p.getByRole('button', { name: /Start now and set levels as you go/ }).click(); await p.waitForTimeout(400)
+    await p.getByRole('button', { name: /Let the app learn them|We will/ }).first().click(); await p.waitForTimeout(1000)
+    await as('u-nurse', '/scan')
+    await p.fill('input[aria-label="Barcode"]', '05099000000016'); await p.press('input[aria-label="Barcode"]', 'Enter'); await p.waitForTimeout(900)
+    await p.getByRole('button', { name: 'Done' }).click(); await p.waitForTimeout(1200)
+    await p.locator('.sheet').waitFor({ timeout: 5000 })
+    await shot('09-as-you-go-prompt')
+    log('prompt:', (await p.locator('.sheet').innerText()).replace(/\n/g, ' | '))
   }
 
   log('page errors:', errors.length ? errors : 'none')

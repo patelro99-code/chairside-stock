@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { resolveScan } from '../lib/lookup'
 import { saveStocktake, type CountLine } from '../lib/repo'
+import { CONFIDENCE_TEXT, confidenceWord, DEMO_NOTE, isSimulated, prefillUnits, RETAKE_MESSAGE, runVision, VisionError } from '../lib/vision'
+import { photoHash, preparePhoto, toBase64 } from '../lib/imagePrep'
 import { recomputeSuggestions } from '../lib/learning'
 import { siteOfLocation } from '../lib/levels'
 import { deriveLevels, levelByBatch } from '../lib/stock'
@@ -78,17 +80,28 @@ export function Stocktake() {
     } else toast(`Unrecognised code: ${code.slice(0, 30)}`)
   }
 
+  /** v4: "AI count selected line" through the vision layer. The count is a suggestion; Confirm count is still a tap (A1). */
   async function aiCount() {
-    if (!photo) return
+    if (!photo || !active) return
     setAi({ state: 'busy' })
     try {
-      const blob = (await db.photos.get(photo.id))?.blob
-      const res = await fetch('/api/count', { method: 'POST', body: blob, headers: { 'x-product': lines.find((l) => l.key === active)?.name ?? '' } })
-      if (res.status === 501) { setAi({ state: 'off', note: 'AI counting is switched off in this preview. Count by hand and confirm.' }); return }
-      const j = await res.json()
-      setAi({ state: 'done', count: j.count, note: j.note })
-    } catch {
-      setAi({ state: 'off', note: 'Offline or AI unavailable. Count by hand and confirm.' })
+      const raw = (await db.photos.get(photo.id))?.blob
+      if (!raw) throw new Error('missing')
+      const prepared = await preparePhoto(raw).catch(async () => { const b64 = toBase64(new Uint8Array(await raw.arrayBuffer())); return { base64: b64, hash: photoHash(b64) } })
+      const line = lines.find((l) => l.key === active)!
+      const products = new Map((await db.products.toArray()).map((p) => [p.id, p]))
+      const ids = [...new Set([line.productId, ...lines.map((l) => l.productId)])]
+      const candidates = ids.map((id) => products.get(id)).filter((p) => !!p).map((p) => ({ productId: p!.id, name: p!.name, brand: p!.brand, unit: p!.unit, unitsPerPack: 1, category: p!.category }))
+      const r = await runVision('shelf', { base64: prepared.base64, hash: prepared.hash }, candidates)
+      if (r.personalData) { setAi({ state: 'off', note: RETAKE_MESSAGE }); return }
+      const item = r.items.find((i) => i.productId === line.productId)
+      if (!item) { setAi({ state: 'off', note: `Can't see ${line.name} in the photo. Count by hand and confirm.` }); return }
+      const n = prefillUnits(item, 1)
+      const word = confidenceWord(item.confidence)
+      if (n === null) { setAi({ state: 'off', note: `The photo isn't sure about ${line.name} (check this). Count by hand.` }); return }
+      setAi({ state: 'done', count: n, note: `${CONFIDENCE_TEXT[word]}${item.hidden ? ', some packs hidden: an estimate' : ''}.${isSimulated() ? ` ${DEMO_NOTE}` : ''}` })
+    } catch (e) {
+      setAi({ state: 'off', note: e instanceof VisionError ? e.message : 'Offline or AI unavailable. Count by hand and confirm.' })
     }
   }
 
@@ -141,7 +154,7 @@ export function Stocktake() {
             {photo ? <img src={photo.url} alt="Shelf" style={{ maxWidth: '100%', borderRadius: 10 }} /> : null}
             {ai.state === 'done' && ai.count !== undefined ? (
               <div className="banner">
-                AI thinks there are <b>{ai.count}</b>. {ai.note}
+                The photo suggests <b>{ai.count}</b> ({ai.note})
                 <div className="row" style={{ marginTop: 8 }}>
                   <button className="small primary" onClick={() => { setLines((ls) => ls.map((x) => (x.key === active ? { ...x, qty: ai.count!, touched: true } : x))); setAi({ state: 'idle' }) }}>Confirm count</button>
                   <button className="small" onClick={() => setAi({ state: 'idle' })}>Reject</button>

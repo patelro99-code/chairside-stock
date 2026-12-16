@@ -276,7 +276,7 @@ export function sitePositions(args: {
 // ---------- picking checks ----------
 
 export type PickIssue =
-  | { level: 'block'; code: 'expired' | 'recalled' | 'quarantined' | 'wrong_item'; message: string }
+  | { level: 'block'; code: 'expired' | 'recalled' | 'quarantined' | 'wrong_item' | 'no_batch_photo'; message: string }
   | { level: 'warn'; code: 'short_dated' | 'not_fefo' | 'no_batch'; message: string }
 
 /** Checks a nurse sees before a unit leaves the cupboard. Blocks are hard stops; warnings need a tap to continue. */
@@ -288,6 +288,8 @@ export function pickChecks(args: {
   /** Other usable batches of the same product on hand at this site, for FEFO. */
   alternatives: Batch[]
   today?: Date
+  /** v4: 'photo' when the item was identified from a picture. A picture never gives the lot (A3). */
+  source?: 'barcode' | 'photo'
 }): PickIssue[] {
   const issues: PickIssue[] = []
   if (args.productId !== args.expectedProductId) issues.push({ level: 'block', code: 'wrong_item', message: 'That is not the requested item' })
@@ -299,7 +301,8 @@ export function pickChecks(args: {
     if (d < 0) issues.push({ level: 'block', code: 'expired', message: `Batch ${b.lot} expired on ${b.expiry}` })
     else if (d <= 7) issues.push({ level: 'warn', code: 'short_dated', message: `Batch ${b.lot} expires in ${d} day${d === 1 ? '' : 's'}` })
   }
-  if (!b && args.trackBatch) issues.push({ level: 'warn', code: 'no_batch', message: 'No batch scanned. Scan the GS1 code on the box to record lot and expiry.' })
+  if (!b && args.trackBatch && args.source === 'photo') issues.push({ level: 'block', code: 'no_batch_photo', message: 'The picture found the item, but not its lot. Scan the barcode on the box before using it.' })
+  else if (!b && args.trackBatch) issues.push({ level: 'warn', code: 'no_batch', message: 'No batch scanned. Scan the GS1 code on the box to record lot and expiry.' })
   if (b?.expiry) {
     const earlier = fefo(args.alternatives).find((x) => x.id !== b.id && !x.recalled && x.expiry && x.expiry < b.expiry! && daysUntil(x.expiry, args.today) >= 0)
     if (earlier) issues.push({ level: 'warn', code: 'not_fefo', message: `Batch ${earlier.lot} expires sooner (${earlier.expiry}). Use that first if you can.` })

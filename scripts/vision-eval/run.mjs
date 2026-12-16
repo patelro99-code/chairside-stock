@@ -72,7 +72,7 @@ for (let k = 0; k < N; k++) {
 
 // Reference renders for the on-device recogniser: one clean front view per product.
 const references = []
-if (ADAPTER === 'fingerprint') {
+if (ADAPTER === 'fingerprint' || ADAPTER === 'mobilenet') {
   for (const p of catalogue) {
     await page.setContent(scene('identify', [{ p, packs: 1 }], { angle: 0, tilt: 0, scale: 1, blur: 0, light: 1, overlap: 0 }))
     references.push({ productId: p.productId, base64: (await page.screenshot({ type: 'jpeg', quality: 82 })).toString('base64') })
@@ -136,6 +136,46 @@ if (ADAPTER === 'mock') {
       return { items: [], personalData: false, quality: 'ok' } // the fingerprint recogniser cannot count shelves
     },
   }
+} else if (ADAPTER === 'mobilenet') {
+  // Spike only (milestone 7 gate): MobileNet v1 0.25 image embeddings in the browser via TensorFlow.js.
+  // Needs TFJS (path to tf.min.js) and MODEL_DIR (model.json + shards from storage.googleapis.com/tfjs-models). Not an app dependency.
+  const tfPath = process.env.TFJS, modelDir = process.env.MODEL_DIR
+  if (!tfPath || !modelDir) { console.error('Set TFJS=/path/tf.min.js and MODEL_DIR=/path/to/mobilenet'); process.exit(2) }
+  await page.route('http://model.local/**', (route) => route.fulfill({ body: readFileSync(join(modelDir, new URL(route.request().url()).pathname.slice(1))) }))
+  await page.goto('http://model.local/model.json').catch(() => undefined)
+  await page.setContent('<html><body></body></html>')
+  await page.addScriptTag({ path: tfPath })
+  const t0 = Date.now()
+  await page.evaluate(async () => {
+    const m = await tf.loadLayersModel('http://model.local/model.json')
+    const feat = tf.model({ inputs: m.inputs, outputs: m.getLayer('conv_pw_13_relu').output })
+    window.__embed = async (b64) => {
+      const img = new Image(); img.src = `data:image/jpeg;base64,${b64}`; await img.decode()
+      return tf.tidy(() => {
+        const x = tf.browser.fromPixels(img).resizeBilinear([224, 224]).toFloat().div(127.5).sub(1).expandDims(0)
+        const v = feat.predict(x).mean([1, 2]).squeeze()
+        return v.div(v.norm()).arraySync()
+      })
+    }
+  })
+  console.log(`model loaded in ${Date.now() - t0} ms; download ${(readdirSync(modelDir).reduce((s, f) => s + readFileSync(join(modelDir, f)).length, 0) / 1e6).toFixed(1)} MB`)
+  const embed = (b64) => page.evaluate((x) => window.__embed(x), b64)
+  const refVecs = []
+  for (const r of references) refVecs.push({ productId: r.productId, v: await embed(r.base64) })
+  const times = []
+  adapter = {
+    name: 'mobilenet',
+    async call(op, image, candidates) {
+      const t = Date.now(); const v = await embed(image.base64); times.push(Date.now() - t)
+      const ids = new Set(candidates.map((c) => c.productId))
+      const scored = refVecs.filter((r) => ids.has(r.productId)).map((r) => ({ productId: r.productId, s: r.v.reduce((acc, x, i) => acc + x * v[i], 0) })).sort((a, b) => b.s - a.s)
+      const margin = scored.length > 1 ? scored[0].s - scored[1].s : scored[0]?.s ?? 0
+      const conf = (i) => Math.max(0, Math.min(1, i === 0 ? 0.5 + margin * 5 : 0.2))
+      if (op === 'identify') return { matches: scored.slice(0, 3).map((m, i) => ({ productId: m.productId, name: catalogue.find((c) => c.productId === m.productId).name, confidence: Math.round(conf(i) * 100) / 100 })), personalData: false, quality: 'ok', labelLot: null, labelExpiry: null }
+      return { items: [], personalData: false, quality: 'ok' }
+    },
+    times,
+  }
 } else if (ADAPTER === 'anthropic') {
   if (!process.env.VISION_API_KEY || args.approved !== 'true') {
     console.error('Refusing: a real provider costs money per photo. Needs VISION_API_KEY and --approved (Rohit\'s go-ahead, rule A7).')
@@ -164,7 +204,7 @@ for (const c of cases) {
     const top = got[0]
     rows.push({ id: c.id, kind: 'identify', difficulty: c.difficulty, top1: top?.productId === want, top3: got.some((m) => m.productId === want), check: !top || schema.confidenceWord(top.confidence) === 'check', confidentWrong: !!top && top.confidence >= 0.8 && top.productId !== want })
   } else {
-    if (ADAPTER === 'fingerprint') continue
+    if (ADAPTER === 'fingerprint' || ADAPTER === 'mobilenet') continue
     for (const t of c.truth) {
       const line = parsed.value.items.find((i) => i.productId === t.productId)
       const err = line ? Math.abs(line.packsVisible - t.packs) : t.packs
@@ -191,6 +231,7 @@ const report = {
   invalidAfterRetry: rows.filter((r) => r.invalid).length,
   overall: summary([...id, ...sh]),
   easy: summary(band([...id, ...sh], 0, 0.34)), medium: summary(band([...id, ...sh], 0.34, 0.67)), hard: summary(band([...id, ...sh], 0.67, 1.01)),
+  msPerPhoto: adapter.times?.length ? Math.round(adapter.times.reduce((a, b) => a + b, 0) / adapter.times.length) : undefined,
   note: ADAPTER === 'mock' ? 'Demo stand-in: these numbers only show the harness works. They say nothing about any real model.' : undefined,
 }
 writeFileSync(join(OUT, 'report.json'), JSON.stringify({ ...report, rows }, null, 1))

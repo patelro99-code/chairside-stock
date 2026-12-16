@@ -62,6 +62,8 @@ export function SetupSettings() {
         <p className="usage-line">AI photo checks this month: <b>{usage.photos} of {s.visionMonthlyCap}</b></p>
         <div className="progress-bar" aria-hidden="true"><span style={{ width: `${Math.min(100, s.visionMonthlyCap ? (usage.photos / s.visionMonthlyCap) * 100 : 100)}%` }} /></div>
         <div className="row">{num('visionMonthlyCap', 'Monthly limit (photos)')}</div>
+        <label className="row" style={{ alignItems: 'center', gap: 10 }}><input type="checkbox" disabled={!canEdit} checked={s.cloudPhotoChecks} onChange={async (e) => { await saveSettings({ cloudPhotoChecks: e.target.checked }); toast('Saved') }} style={{ width: 28, height: 28 }} /> Send photos for a check when the app doesn't know the item</label>
+        <label className="row" style={{ alignItems: 'center', gap: 10 }}><input type="checkbox" disabled={!canEdit} checked={s.onDeviceRecogniser} onChange={async (e) => { await saveSettings({ onDeviceRecogniser: e.target.checked }); toast('Saved') }} style={{ width: 28, height: 28 }} /> Try recognising items on this phone (experimental, often wrong)</label>
         <p className="muted small-text">{usage.provider === 'mock' ? 'AI photo checks are off in this demo. A built-in demo stand-in answers instead, at no cost.' : `Provider: ${usage.provider}`}</p>
       </div>
       {canEdit ? (

@@ -429,6 +429,10 @@ export interface Settings {
   reviewPeriodDays: number
   /** AI photo checks allowed per calendar month (photos). 0 = none. */
   visionMonthlyCap: number
+  /** v4: send photos for a cloud check when local references don't know the item. Still needs a provider switched on server-side (A7). */
+  cloudPhotoChecks: boolean
+  /** v4 spike: the on-device recogniser. Off: it did not pass its accuracy gate (see docs/v4-onboarding-ai.md). */
+  onDeviceRecogniser: boolean
 }
 
 export type LevelPolicy = 'ask' | 'auto_small' | 'off'

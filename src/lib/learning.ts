@@ -68,7 +68,18 @@ export interface RecomputeResult { suggested: string[]; autoApplied: string[]; u
  * Nothing here changes a level by itself, except the practice's own 'auto_small' policy, within its bounds, never for
  * the protected categories, and every such change is listed with Undo.
  */
+const inFlight = new Map<string, Promise<RecomputeResult>>()
+
 export async function recomputeSuggestions(siteId: string, opts: { force?: boolean; now?: number; productIds?: string[] } = {}): Promise<RecomputeResult> {
+  // One run per site at a time on this device (Home and Levels can both ask on open).
+  const running = inFlight.get(siteId)
+  if (running) await running.catch(() => undefined)
+  const p = recomputeOnce(siteId, opts)
+  inFlight.set(siteId, p)
+  try { return await p } finally { if (inFlight.get(siteId) === p) inFlight.delete(siteId) }
+}
+
+async function recomputeOnce(siteId: string, opts: { force?: boolean; now?: number; productIds?: string[] }): Promise<RecomputeResult> {
   const now = opts.now ?? Date.now()
   const today = new Date(now).toISOString().slice(0, 10)
   const res: RecomputeResult = { suggested: [], autoApplied: [], unusual: [], skipped: false }
@@ -114,7 +125,11 @@ export async function recomputeSuggestions(siteId: string, opts: { force?: boole
       await applyLevel(siteId, pid, row.min, row.max, 'suggested', { id: 'system' }, { ...row, status: 'auto_applied', decidedBy: 'system', decidedAt: new Date(now).toISOString() }, 'level_auto_changed')
       res.autoApplied.push(pid)
     } else {
-      await tx(() => write('levelSuggestions', row))
+      // Re-read inside the transaction: two screens recomputing at once must not open two suggestions for one item.
+      await tx(async () => {
+        const openNow = (await db.levelSuggestions.where('productId').equals(pid).toArray()).find((x) => x.siteId === siteId && x.origin === 'forecast' && x.status === 'open')
+        await write('levelSuggestions', openNow ? { ...row, id: openNow.id, createdAt: openNow.createdAt } : row)
+      })
       res.suggested.push(pid)
     }
   }

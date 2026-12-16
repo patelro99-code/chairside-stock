@@ -282,7 +282,9 @@ export function validCaseRef(ref: string): boolean {
 export async function recordImplant(r: Omit<ImplantRecord, 'id' | 'practiceId' | 'clinicianId' | 'placedAt'>, useFromLocationId?: string) {
   const u = await requireUser('record_implant')
   if (!validCaseRef(r.caseRef)) throw new Error('Use a pseudonymised case reference (letters, numbers, dashes), not a name or NHS number')
-  const batch = await db.batches.get(r.batchId)
+  const batch = r.batchId ? await db.batches.get(r.batchId) : undefined
+  // v4 (A3): an implant needs a lot from its barcode or label. A picture alone never records one.
+  if (!batch || batch.productId !== r.productId) throw new Error("Scan the implant's barcode so its lot is recorded")
   if (batch?.recalled) throw new Error(`This batch is recalled (${batch.recallRef ?? 'safety notice'}) and must not be used`)
   if (batch?.quarantined) throw new Error('This batch is quarantined and must not be used')
   const rec: ImplantRecord = { ...r, id: uid(), practiceId: PRACTICE_ID, clinicianId: u.id, placedAt: nowIso() }
