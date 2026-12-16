@@ -192,12 +192,17 @@ export function describeAppointments(byTreatment: Record<string, number>) {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? ''
 }
 
+const describeList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}` : xs[0] ?? '')
+
 /** "Tomorrow's 4 implant placements are short 1 healing abutment" */
 export function shortfallSentence(r: Readiness, when = 'Tomorrow'): string {
   const affected: Record<string, number> = {}
   for (const s of r.shortfalls) for (const t of s.treatments) affected[t] = r.byTreatment[t] ?? 0
-  const what = r.shortfalls.map((s) => plural(s.short, s.label)).join(' and ')
+  const items = r.shortfalls.map((s) => plural(s.short, s.label))
   const n = Object.values(affected).reduce((a, b) => a + b, 0)
+  // v5: with many treatment types the list of treatments buries the point, so lead with what is short.
+  if (Object.keys(affected).length > 2) return `${when}'s kits are short ${describeList(items)} (${n} appointments)`
+  const what = items.join(' and ')
   return `${when}'s ${describeAppointments(affected)} ${n === 1 ? 'is' : 'are'} short ${what}`
 }
 

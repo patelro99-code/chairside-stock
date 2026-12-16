@@ -805,3 +805,8 @@ html.glove .scan-fab { min-height: 76px; font-size: 1.25rem; }
   .desk-tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
   .desk-body .track-card .tracker-steps { display: flex; }
 }
+/* the floating Scan button steps aside for a screen's own action bar or an open sheet */
+body:has(.action-bar:not(.inline)) .scan-fab, body:has(.v-backdrop) .scan-fab { display: none; }
+/* action bar: label first, the summary under it, so long amounts never squeeze the words */
+.action-main { flex-direction: column; align-items: flex-start !important; justify-content: center !important; gap: 2px; line-height: 1.2; text-align: left; padding: 10px 22px !important; }
+.action-sum { font-size: 0.95rem; }
