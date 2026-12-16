@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { HashRouter, Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './lib/db'
 import { setCurrentUser } from './lib/repo'
@@ -203,6 +203,7 @@ function ClinicShell() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/more" element={<More onWelcome={() => { if (role) setWelcomed(role, false); force((n) => n + 1) }} />} />
           <Route path="/test-labels" element={<TestLabels />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
       <BottomNav />

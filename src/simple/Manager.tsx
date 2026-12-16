@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
+import { ChangesCard, useChanges } from '../components/Changes'
 import { approvePO, cancelPO, evaluateReorder, positionsForSite, rejectPO, sendPO, shortName, submitPO } from '../lib/purchasing'
 import { approveInvoice, disputeInvoice } from '../lib/finance'
 import { PO_OPEN } from '../lib/machine'
@@ -66,7 +67,7 @@ function OrderCard({ s, onDone }: { s: Suggestion; onDone: (text: string) => voi
               {o.options.map((x) => (
                 <div key={x.supplier} className={`opt${x.chosen ? ' chosen' : ''}${x.inStock ? '' : ' oos'}`}>
                   <span>{x.supplier}{x.chosen ? ' (suggested)' : ''}</span>
-                  <span>{x.inStock ? `${money(x.perUnitPence)} each · ${arrivalDay(x.leadDays)}` : 'Out of stock'}</span>
+                  <span>{x.inStock ? `${money(x.perUnitPence)} each · ${arrivalDay(x.leadDays)}${x.confirmed ? '' : ' · stock not confirmed'}` : 'Out of stock'}</span>
                 </div>
               ))}
             </div>
@@ -117,6 +118,7 @@ function InvoiceCheck({ inv, supplier }: { inv: Invoice; supplier: string }) {
 export function Approve() {
   const user = useUser()
   const [done, setDone] = useState<{ id: string; title: string; text: string }[]>([])
+  const changes = useChanges()
   const data = useLiveQuery(async () => {
     const [list, invoices, suppliers] = await Promise.all([suggestions(user), db.invoices.toArray(), db.suppliers.toArray()])
     const sName = new Map(suppliers.map((s) => [s.id, s.name]))
@@ -124,10 +126,11 @@ export function Approve() {
   }, [user?.id])
   if (!data) return null
   const canInv = !!user && can(user.role, 'approve_invoice')
-  const n = data.list.length + (canInv ? data.checks.length : 0)
+  const n = data.list.length + (canInv ? data.checks.length : 0) + (changes?.length ?? 0)
   return (
     <div className="screen">
       <Title sub={n ? 'We compared prices for you. Check and approve.' : undefined}>Approve</Title>
+      <ChangesCard changes={changes} />
       {!n && !done.length ? (
         <Empty icon="check" title="All approved">When stock runs low, we draft the order at the best price and it appears here for you to approve.</Empty>
       ) : null}

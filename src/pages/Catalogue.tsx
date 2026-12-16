@@ -6,6 +6,8 @@ import { toGtin14 } from '../lib/gs1'
 import { PRACTICE_ID, upsertProduct, upsertSupplierItem } from '../lib/repo'
 import { formatGBP, unitPrice } from '../lib/stock'
 import { useCan, useToast } from '../components/ui'
+import { PriceChanges } from '../components/PriceChanges'
+import { stockConfirmed, STOCK_NOT_CONFIRMED } from '../lib/freshness'
 
 export function Catalogue() {
   const canEdit = useCan('edit_catalogue')
@@ -13,8 +15,8 @@ export function Catalogue() {
   const [q, setQ] = useState('')
   const [importSupplier, setImportSupplier] = useState('')
   const data = useLiveQuery(async () => {
-    const [products, items, suppliers] = await Promise.all([db.products.toArray(), db.supplierItems.toArray(), db.suppliers.toArray()])
-    return { products, items, suppliers }
+    const [products, items, suppliers, accounts] = await Promise.all([db.products.toArray(), db.supplierItems.toArray(), db.suppliers.toArray(), db.supplierAccounts.toArray()])
+    return { products, items, suppliers, accounts }
   }, [])
   if (!data) return null
   const shown = data.products.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()) || p.gtin?.includes(q))
@@ -42,6 +44,7 @@ export function Catalogue() {
   return (
     <div>
       <h1>Catalogue &amp; prices</h1>
+      <PriceChanges />
       <p className="muted">One master product per item, matched to each supplier's code and price. Prices come from your own price lists or invoices, imported as CSV. The app does not read prices from supplier websites.</p>
       {canEdit ? (
         <div className="card row">
@@ -64,7 +67,7 @@ export function Catalogue() {
             <div className="muted" style={{ fontSize: '0.8rem' }}>{p.unit}{p.gtin ? ` · GTIN ${p.gtin}` : ''}</div>
             <table style={{ marginTop: 6 }}><tbody>{offers.map((o, i) => (
               <tr key={o.id}><td>{sName(o.supplierId)}</td><td className="muted">{o.sku}</td>
-                <td className="num">{formatGBP(o.pricePence)}{o.packQty > 1 ? ` / ${o.packQty}` : ''}</td><td>{i === 0 ? <span className="pill ok">cheapest</span> : null}</td></tr>
+                <td className="num">{formatGBP(o.pricePence)}{o.packQty > 1 ? ` / ${o.packQty}` : ''}</td><td>{i === 0 ? <span className="pill ok">cheapest</span> : null}{o.inStock === false ? <span className="pill bad">out of stock</span> : !stockConfirmed(o, data.accounts.find((a) => a.supplierId === o.supplierId)) ? <span className="pill warn">{STOCK_NOT_CONFIRMED}</span> : null}</td></tr>
             ))}</tbody></table>
           </div>
         )

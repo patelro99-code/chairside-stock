@@ -261,7 +261,7 @@ export async function proposePriceList(rows: PriceProposalRow[] | string, effect
 
 // ---------- reads: plain views for the supplier's own org ----------
 
-export interface SupplierOrderLineView { index: number; supplierItemId: string; name: string; sku: string; packs: number; unitPricePence: number; units: number; receivedUnits: number; inTransitUnits: number; batchTracked: boolean; category: Category; backorderedUntil?: string }
+export interface SupplierOrderLineView { index: number; supplierItemId: string; name: string; sku: string; gtin?: string; packQty: number; vatRate: number; packs: number; unitPricePence: number; units: number; receivedUnits: number; inTransitUnits: number; batchTracked: boolean; category: Category; backorderedUntil?: string }
 export interface SupplierOrderView {
   id: string; ref: string; version: number; practiceName: string; deliverySite: string; deliveryAddress: string; accountNumber?: string
   status: POStatus; statusText: string; nextAction: 'accept' | 'waiting' | 'dispatch' | 'invoice' | 'done' | 'closed'
@@ -300,7 +300,7 @@ export async function listOrders(): Promise<SupplierOrderView[]> {
     const lines = po.lines.map((l, index) => {
       const it = iById.get(l.supplierItemId), p = pById.get(l.productId)
       return {
-        index, supplierItemId: l.supplierItemId, name: p?.name ?? '', sku: it?.sku ?? '', packs: l.packs, unitPricePence: l.unitPricePence, units: l.packs * (it?.packQty ?? 1),
+        index, supplierItemId: l.supplierItemId, name: p?.name ?? '', sku: it?.sku ?? '', gtin: p?.gtin, packQty: it?.packQty ?? 1, vatRate: l.vatRate ?? 0.2, packs: l.packs, unitPricePence: l.unitPricePence, units: l.packs * (it?.packQty ?? 1),
         receivedUnits: l.receivedUnits ?? 0, inTransitUnits: mine.filter((a) => a.status === 'in_transit').flatMap((a) => a.lines).filter((x) => x.supplierItemId === l.supplierItemId).reduce((s, x) => s + x.units, 0),
         batchTracked: !!p?.trackBatch, category: p?.category ?? 'consumable', backorderedUntil: l.backorderedUntil,
       }
@@ -326,6 +326,17 @@ export async function listOrders(): Promise<SupplierOrderView[]> {
   return out
 }
 
+/** A ready-to-send invoice for an order: billed for what was shipped (whole packs), plus delivery. The supplier can change it. */
+export function invoiceDraft(o: SupplierOrderView, today: string, termsDays = 30): InvoiceInput {
+  const lines = o.lines.filter((l) => l.receivedUnits + l.inTransitUnits > 0 || o.shipments.length === 0)
+    .map((l) => ({ supplierItemId: l.supplierItemId, sku: l.sku, packs: Math.ceil(Math.max(l.receivedUnits + l.inTransitUnits, o.shipments.length ? 0 : l.units) / l.packQty), unitPricePence: l.unitPricePence, vatRate: l.vatRate }))
+    .filter((l) => l.packs > 0)
+  const goods = lines.reduce((s, l) => s + l.packs * l.unitPricePence, 0)
+  const vat = Math.round(lines.reduce((s, l) => s + l.packs * l.unitPricePence * l.vatRate, 0) + o.deliveryPence * 0.2)
+  const due = new Date(today + 'T12:00:00Z'); due.setUTCDate(due.getUTCDate() + termsDays)
+  return { number: '', netPence: goods + o.deliveryPence, vatPence: vat, issuedAt: today, dueAt: due.toISOString().slice(0, 10), lines: lines.map(({ vatRate: _v, ...l }) => l) }
+}
+
 export async function getOrder(poId: string): Promise<SupplierOrderView> {
   await requireSupplier('view_orders', poId)
   const o = (await listOrders()).find((x) => x.id === poId)
@@ -333,7 +344,7 @@ export async function getOrder(poId: string): Promise<SupplierOrderView> {
   return o
 }
 
-export interface SupplierReturnView { id: string; poRef: string; status: string; rmaRef?: string; lines: { name: string; units: number; reason: string }[]; requestedAt: string }
+export interface SupplierReturnView { id: string; poId: string; poRef: string; status: string; rmaRef?: string; lines: { name: string; units: number; reason: string }[]; requestedAt: string }
 
 export async function listReturns(): Promise<SupplierReturnView[]> {
   const { user } = await requireSupplier('view_orders')
@@ -341,7 +352,7 @@ export async function listReturns(): Promise<SupplierReturnView[]> {
   const supplierIds = new Set(accounts.map((a) => a.supplierId))
   const [returns, products, pos] = await Promise.all([db.returns.toArray(), db.products.toArray(), db.pos.toArray()])
   return returns.filter((r) => supplierIds.has(r.supplierId)).map((r) => ({
-    id: r.id, poRef: pos.find((p) => p.id === r.poId)?.ref ?? '', status: r.status, rmaRef: r.rmaRef, requestedAt: r.requestedAt,
+    id: r.id, poId: r.poId, poRef: pos.find((p) => p.id === r.poId)?.ref ?? '', status: r.status, rmaRef: r.rmaRef, requestedAt: r.requestedAt,
     lines: r.lines.map((l) => ({ name: products.find((p) => p.id === l.productId)?.name ?? '', units: l.units, reason: l.reason.replace(/_/g, ' ') })),
   }))
 }

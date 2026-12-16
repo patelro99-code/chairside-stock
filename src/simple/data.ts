@@ -5,6 +5,7 @@ import { REQUEST_OPEN, PO_RECEIVABLE } from '../lib/machine'
 import { positionsForSite } from '../lib/purchasing'
 import { daysUntil } from '../lib/stock'
 import { compareOffers } from '../lib/pricing'
+import { stockConfirmed } from '../lib/freshness'
 import type { PurchaseOrder, Supplier, User } from '../lib/types'
 
 export interface Todo {
@@ -63,14 +64,14 @@ export interface Suggestion {
   label: 'Best price' | 'Fastest' | 'Your usual supplier'
   items: { name: string; packs: number }[]
   /** Other suppliers for the same items, cheapest first. */
-  others: { productName: string; options: { supplier: string; perUnitPence: number; totalPence: number; leadDays: number; inStock: boolean; chosen: boolean }[] }[]
+  others: { productName: string; options: { supplier: string; perUnitPence: number; totalPence: number; leadDays: number; inStock: boolean; chosen: boolean; confirmed: boolean }[] }[]
 }
 
 /** Each order waiting for sign-off, turned into one plain suggestion with the alternatives tucked away. */
 export async function suggestions(user?: User): Promise<Suggestion[]> {
   const sites = await sitesFor(user)
-  const [pos, suppliers, items, products, locations] = await Promise.all([
-    db.pos.toArray(), db.suppliers.toArray(), db.supplierItems.toArray(), db.products.toArray(), db.locations.toArray(),
+  const [pos, suppliers, items, products, locations, accounts] = await Promise.all([
+    db.pos.toArray(), db.suppliers.toArray(), db.supplierItems.toArray(), db.products.toArray(), db.locations.toArray(), db.supplierAccounts.toArray(),
   ])
   const sById = new Map(suppliers.map((s) => [s.id, s]))
   const pById = new Map(products.map((p) => [p.id, p]))
@@ -90,7 +91,7 @@ export async function suggestions(user?: User): Promise<Suggestion[]> {
           productName: pById.get(l.productId)?.name ?? l.productId,
           options: offers.slice(0, 4).map((o) => ({
             supplier: o.supplier.name, perUnitPence: Math.round(o.perUnitIncVatPence), totalPence: o.netPence + o.vatPence, leadDays: o.leadTimeDays,
-            inStock: o.inStock, chosen: o.supplier.id === po.supplierId,
+            inStock: o.inStock, chosen: o.supplier.id === po.supplierId, confirmed: stockConfirmed(o.item, accounts.find((a) => a.supplierId === o.supplier.id)),
           })),
         }
       })
@@ -101,4 +102,15 @@ export async function suggestions(user?: User): Promise<Suggestion[]> {
         others,
       }
     })
+}
+
+/** v3 to-dos: supplier price lists waiting, and agreed returns to hand over at this site. */
+export async function loadClinicExtras(user: User | undefined, siteId: string) {
+  if (!user) return { priceLists: 0, returnsToSend: 0, returnPoId: '' }
+  const [proposals, returns, pos] = await Promise.all([
+    db.priceProposals.where('status').equals('pending').toArray(), db.returns.where('status').equals('authorised').toArray(), db.pos.where('siteId').equals(siteId).toArray(),
+  ])
+  const here = new Set(pos.map((p) => p.id))
+  const mine = returns.filter((r) => here.has(r.poId))
+  return { priceLists: proposals.length, returnsToSend: mine.length, returnPoId: mine[0]?.poId ?? '' }
 }

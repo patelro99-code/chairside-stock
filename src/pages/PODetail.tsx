@@ -15,6 +15,9 @@ import { cue } from '../lib/feedback'
 import { useCan, useToast, useUser } from '../components/ui'
 import { InvoicePill, POStatusPill, POTrack } from '../components/workflow'
 import { ReturnsCard } from '../components/Returns'
+import { ChangesCard, useChanges } from '../components/Changes'
+import { orderTimeline } from '../lib/timeline'
+import { accountForSupplier } from '../lib/repo'
 
 function download(name: string, bytes: Uint8Array | string, type: string) {
   const blob = new Blob([bytes as BlobPart], { type })
@@ -32,21 +35,29 @@ export function PODetail() {
   const canDraft = useCan('draft_order'), canApprove = useCan('approve_order'), canSend = useCan('send_po'), canReceive = useCan('receive')
   const [preview, setPreview] = useState<{ subject: string; body: string }>()
   const [busy, setBusy] = useState(false)
+  const [byHand, setByHand] = useState(false)
+  const changes = useChanges({ poId: id })
   const data = useLiveQuery(async () => {
     const po = await db.pos.get(id)
     if (!po) return undefined
-    const [supplier, products, items, users, emails, invoices, receipts] = await Promise.all([
+    const [supplier, products, items, users, emails, invoices, receipts, asns, returns, credits, supplierUsers, account] = await Promise.all([
       db.suppliers.get(po.supplierId), db.products.toArray(), db.supplierItems.toArray(), db.users.toArray(),
       db.emails.where('poId').equals(id).toArray(), db.invoices.where('poId').equals(id).toArray(), db.receipts.where('poId').equals(id).toArray(),
+      db.asns.where('poId').equals(id).toArray(), db.returns.where('poId').equals(id).toArray(), db.creditNotes.where('poId').equals(id).toArray(),
+      db.supplierUsers.toArray(), accountForSupplier(po.supplierId),
     ])
+    const names = new Map<string, string>([...users, ...supplierUsers].map((u) => [u.id, u.name.split(' (')[0]]))
     return {
       po, supplier: supplier!, products: new Map(products.map((p) => [p.id, p])), items: new Map(items.map((i) => [i.id, i])),
       users: new Map(users.map((u) => [u.id, u])), emails: emails.sort((a, b) => b.at.localeCompare(a.at)), invoices, receipts,
+      asns, returns, credits, names, portal: account?.portal === 'active',
     }
   }, [id])
   if (!data) return <p className="muted">Loading…</p>
-  const { po, supplier, products, items, users } = data
-  const who = (uid?: string) => (uid === 'system' ? 'Auto-approval' : uid ? users.get(uid)?.name.split(' (')[0] ?? uid : '')
+  const { po, supplier, products, items } = data
+  const who = (uid?: string) => (uid === 'system' ? 'Auto-approval' : uid ? data.names.get(uid) ?? uid : '')
+  const itemName = (sid?: string) => { const it = sid ? items.get(sid) : undefined; return (it && products.get(it.productId)?.name) ?? 'an item' }
+  const timeline = orderTimeline({ po, asns: data.asns, receipts: data.receipts, returns: data.returns, invoices: data.invoices, credits: data.credits, who, itemName })
   const can = (to: Parameters<typeof canTransition<typeof po.status>>[2]) => canTransition(PO_FLOW, po.status, to)
 
   async function act(fn: () => Promise<unknown>, msg: string) {
@@ -67,6 +78,22 @@ export function PODetail() {
       </div>
       <p className="muted" style={{ marginTop: 4 }}>{supplier.name} · Tier {supplier.tier}{supplier.orderEmail ? ` · ${supplier.orderEmail}` : ' · no email ordering'} · {po.source === 'auto_reorder' ? 'raised by auto reorder' : 'raised by hand'} by {who(po.createdBy)}</p>
       <POTrack status={po.status} />
+      <ChangesCard changes={changes} title="Supplier changes to check" />
+
+      <div className="card timeline-card">
+        <b>What's happened</b>
+        <ol className="timeline" data-testid="order-timeline">
+          {timeline.map((t, i) => (
+            <li key={i} className={t.tone ?? ''}>
+              <span className="tl-dot" aria-hidden="true" />
+              <div><b>{t.title}</b> <small className="muted">{new Date(t.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small>
+                {t.detail ? <p>{t.detail}</p> : null}
+                {t.link ? <a href={t.link.href} target="_blank" rel="noreferrer noopener">{t.link.text}</a> : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
 
       <div className="card">
         <table>
@@ -148,9 +175,11 @@ export function PODetail() {
       {PO_RECEIVABLE.includes(po.status) ? (
         <div className="card">
           <b>Tracking</b>
+          {data.portal ? <p className="muted small-text">{supplier.name.split(' (')[0]} updates this order from their portal: accepted, dispatched and tracking show up here by themselves.</p> : null}
           <div className="row" style={{ marginTop: 8 }}>
-            {can('acknowledged') && canSend ? <button disabled={busy} onClick={() => act(() => markAcknowledged(po.id, 'Supplier confirmed'), 'Marked acknowledged')}>Supplier acknowledged</button> : null}
-            {can('dispatched') && canReceive ? <button disabled={busy} onClick={() => { const d = prompt('Expected delivery date (YYYY-MM-DD)?', new Date(Date.now() + 86400000).toISOString().slice(0, 10)) ?? undefined; act(() => markDispatched(po.id, d || undefined), 'Marked dispatched') }}>Dispatched</button> : null}
+            {data.portal && !byHand && (can('acknowledged') || can('dispatched')) ? <button className="link-btn" onClick={() => setByHand(true)}>Update by hand</button> : null}
+            {can('acknowledged') && canSend && (!data.portal || byHand) ? <button disabled={busy} onClick={() => act(() => markAcknowledged(po.id, 'Supplier confirmed'), 'Marked acknowledged')}>Supplier acknowledged</button> : null}
+            {can('dispatched') && canReceive && (!data.portal || byHand) ? <button disabled={busy} onClick={() => { const d = prompt('Expected delivery date (YYYY-MM-DD)?', new Date(Date.now() + 86400000).toISOString().slice(0, 10)) ?? undefined; act(() => markDispatched(po.id, d || undefined), 'Marked dispatched') }}>Dispatched</button> : null}
             {canReceive ? <Link className="btn primary" to={`/goods-in?po=${po.id}`}>Book in delivery</Link> : null}
             {po.status === 'part_received' && canApprove ? <button disabled={busy} onClick={() => { const r = prompt('Why close it short? The missing items will be reordered if still needed.'); if (r) act(() => closeShort(po.id, r), 'Closed') }}>Close short</button> : null}
           </div>
@@ -188,7 +217,7 @@ export function PODetail() {
       ) : null}
 
       <details className="card">
-        <summary><b>History</b></summary>
+        <summary><b>Full history</b></summary>
         <ul className="small-text">{po.history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString('en-GB')} · {who(h.userId)} · {h.from ? `${label(h.from)} → ` : ''}{label(h.to)}{h.note ? ` · ${h.note}` : ''}</li>)}</ul>
       </details>
       <p className="muted small-text">Signed in as {user?.name}</p>

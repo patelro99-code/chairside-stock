@@ -14,7 +14,9 @@ import { cue } from '../lib/feedback'
 import { Scanner } from '../components/Scanner'
 import { Counter, locationPath, useCan, useToast } from '../components/ui'
 import { POStatusPill, SiteSelect, useSite } from '../components/workflow'
+import { Icon } from '../simple/kit'
 import type { GoodsReceipt } from '../lib/types'
+import { AsnGoodsIn } from './AsnGoodsIn'
 
 interface Line extends ReceiveInput { key: string }
 
@@ -24,15 +26,20 @@ export function GoodsIn() {
   const [params, setParams] = useSearchParams()
   const [siteId, setSiteId] = useSite()
   const poId = params.get('po') ?? ''
+  const asnId = params.get('asn') ?? ''
   const [lines, setLines] = useState<Line[]>([])
   const [result, setResult] = useState<GoodsReceipt>()
   const [busy, setBusy] = useState(false)
   const data = useLiveQuery(async () => {
-    const [pos, suppliers, products, locations, rules, items] = await Promise.all([
+    const [pos, suppliers, products, locations, rules, items, asns] = await Promise.all([
       receivableFor(siteId), db.suppliers.toArray(), db.products.toArray(), db.locations.toArray(), db.rules.toArray(), db.supplierItems.toArray(),
+      db.asns.where('status').equals('in_transit').toArray(),
     ])
-    return { pos, suppliers: new Map(suppliers.map((s) => [s.id, s])), products: new Map(products.map((p) => [p.id, p])), locations, rules, items: new Map(items.map((i) => [i.id, i])) }
-  }, [siteId])
+    const open = new Set(pos.map((p) => p.id))
+    const picked = asnId ? await db.asns.get(asnId) : undefined
+    const pickedPo = picked ? await db.pos.get(picked.poId) : undefined
+    return { picked, pickedPo, pos, asns: asns.filter((a) => open.has(a.poId)).sort((a, b) => a.expectedDate.localeCompare(b.expectedDate)), suppliers: new Map(suppliers.map((s) => [s.id, s])), products: new Map(products.map((p) => [p.id, p])), locations, rules, items: new Map(items.map((i) => [i.id, i])) }
+  }, [siteId, asnId])
   const po = data?.pos.find((p) => p.id === poId) ?? (poId ? undefined : undefined)
   useEffect(() => { setLines([]); setResult(undefined) }, [poId])
 
@@ -68,6 +75,13 @@ export function GoodsIn() {
   if (!canReceive) return <div className="banner">Your role can't book in deliveries.</div>
   if (!data) return null
 
+  const asn = data.picked
+  const asnPo = data.pickedPo
+  if (asn && asnPo) {
+    return <AsnGoodsIn key={asn.id} po={asnPo} asn={asn} supplierName={data.suppliers.get(asnPo.supplierId)?.name.split(' (')[0] ?? ''} products={data.products}
+      homeOf={homeOf} pathOf={(id) => locationPath(data.locations, id)} onBack={() => setParams({})} />
+  }
+
   if (result) {
     const issues = result.lines.filter((l) => l.discrepancy)
     return (
@@ -101,6 +115,24 @@ export function GoodsIn() {
       </div>
       {!po ? (
         <>
+          {data.asns.length ? (
+            <>
+              <h2 className="s-h2">Pick the shipment</h2>
+              <div className="s-list">
+                {data.asns.map((a) => {
+                  const p = data.pos.find((x) => x.id === a.poId)!
+                  return (
+                    <button key={a.id} type="button" className="todo" onClick={() => setParams({ asn: a.id })}>
+                      <span className="todo-ico"><Icon name="truck" /></span>
+                      <span className="todo-text"><b>{data.suppliers.get(p.supplierId)?.name.split(' (')[0]} · {a.lines.reduce((n, l) => n + l.units, 0)} items</b><small>{p.ref} · {a.carrier ?? 'courier'} · due {new Date(a.expectedDate + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</small></span>
+                      <Icon name="chevron" size={22} className="todo-chev" />
+                    </button>
+                  )
+                })}
+              </div>
+              <h2 className="s-h2">Or pick the order</h2>
+            </>
+          ) : null}
           <p className="muted">Pick the order this delivery is for, or just scan a box and the app will find it.</p>
           <div className="card">
             {data.pos.map((p) => (
