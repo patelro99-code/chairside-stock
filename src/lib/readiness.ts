@@ -2,9 +2,9 @@
 // computeReadiness() is pure (tests call it directly); surgicalReadiness() loads the data for one site and date.
 
 import { db } from './db'
-import { KIT_BY_TREATMENT, resolveKits, type KitLine } from './kits'
+import { KIT_BY_TREATMENT, resolveKits, lineLabel, lineProducts, templateFor, usageModeOf, type KitLine } from './kits'
 import { daysUntil, deriveLevels, descendants } from './stock'
-import type { Appointment, Batch, Location, Movement, Product } from './types'
+import type { Appointment, Batch, KitTemplate, Location, Movement, Product } from './types'
 
 export interface PickRow {
   productId: string
@@ -38,6 +38,8 @@ export interface Readiness {
   pick: PickRow[]
   shortfalls: Shortfall[]
   unmatched: { treatment: string; match: string }[]
+  /** v5: instrument lines (sterilised drill kit, endo motor): listed for the pick sheet, never counted. */
+  checks?: { appointmentId: string; treatment: string; label: string }[]
 }
 
 export interface ReadinessInput {
@@ -49,6 +51,8 @@ export interface ReadinessInput {
   locations: Location[]
   movements: Movement[]
   kits?: Record<string, KitLine[]>
+  /** v5: kit line (match, lower case) → the products that satisfy it, when the caller resolved them (templates do). */
+  resolved?: Map<string, string[]>
 }
 
 function pathOf(locations: Map<string, Location>, id: string) {
@@ -67,7 +71,7 @@ function pathOf(locations: Map<string, Location>, id: string) {
 export function computeReadiness(input: ReadinessInput): Readiness {
   const kits = input.kits ?? KIT_BY_TREATMENT
   const appts = input.appointments.filter((a) => a.siteId === input.siteId && a.date === input.date && kits[a.treatment]?.length)
-  const resolved = resolveKits(input.products, kits)
+  const resolved = input.resolved ? { products: input.resolved, unmatched: [...input.resolved].filter(([, ids]) => !ids.length).flatMap(([m]) => Object.entries(kits).filter(([, ls]) => ls.some((l) => l.match.toLowerCase() === m)).map(([treatment]) => ({ treatment, match: m }))) } : resolveKits(input.products, kits)
   const byTreatment: Record<string, number> = {}
   for (const a of appts) byTreatment[a.treatment] = (byTreatment[a.treatment] ?? 0) + 1
 
@@ -126,11 +130,52 @@ export function computeReadiness(input: ReadinessInput): Readiness {
   return { siteId: input.siteId, date: input.date, appointments: appts, byTreatment, pick, shortfalls, unmatched }
 }
 
-export async function surgicalReadiness(siteId: string, date: string): Promise<Readiness> {
-  const [appointments, products, batches, locations, movements] = await Promise.all([
-    db.appointments.where('date').equals(date).toArray(), db.products.toArray(), db.batches.toArray(), db.locations.toArray(), db.movements.toArray(),
+/**
+ * v5: readiness for every treatment that has a kit (KitTemplate), not only surgery. Deduct lines count kit items only
+ * and scan lines count traceable items (A9: a top-up item is never counted per appointment, its shelf is checked
+ * weekly); check lines (instruments) are listed, never counted. Stock on top-up shelves is left out.
+ */
+export function computeTreatmentReadiness(input: Omit<ReadinessInput, 'kits' | 'resolved' | 'products'> & {
+  products: Pick<Product, 'id' | 'name' | 'archived' | 'category' | 'usageMode'>[]; templates: KitTemplate[]
+}): Readiness {
+  const kits: Record<string, KitLine[]> = {}
+  const resolved = new Map<string, string[]>()
+  for (const t of input.templates) {
+    const lines = t.lines.filter((l) => l.mode !== 'check')
+    if (!lines.length) continue
+    kits[t.treatment] = lines.map((l) => ({ match: l.match, perCase: l.perCase }))
+    for (const l of lines) {
+      const want = l.mode === 'scan' ? 'traceable' : 'kit'
+      const ids = lineProducts(l, input.products).filter((p) => usageModeOf(p) === want).map((p) => p.id)
+      resolved.set(l.match.toLowerCase(), [...new Set([...(resolved.get(l.match.toLowerCase()) ?? []), ...ids])])
+    }
+  }
+  const topUp = new Set(input.locations.filter((l) => l.topUp).map((l) => l.id))
+  const r = computeReadiness({ ...input, kits, resolved, movements: input.movements.filter((m) => !topUp.has(m.locationId)) })
+  const checks: NonNullable<Readiness['checks']> = []
+  for (const a of r.appointments) for (const l of templateFor(input.templates, a.treatment)?.lines.filter((x) => x.mode === 'check') ?? []) checks.push({ appointmentId: a.id, treatment: a.treatment, label: lineLabel(l) })
+  // appointments with only check lines still belong on the list
+  const extra = input.appointments.filter((a) => a.siteId === input.siteId && a.date === input.date && !kits[a.treatment] && templateFor(input.templates, a.treatment))
+  return { ...r, appointments: [...r.appointments, ...extra], checks }
+}
+
+async function loadInputs(date: string) {
+  const [appointments, products, batches, locations, movements, templates] = await Promise.all([
+    db.appointments.where('date').equals(date).toArray(), db.products.toArray(), db.batches.toArray(), db.locations.toArray(), db.movements.toArray(), db.kitTemplates.toArray(),
   ])
-  return computeReadiness({ siteId, date, appointments, products, batches, locations, movements })
+  return { appointments: appointments.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show'), products, batches, locations, movements, templates }
+}
+
+/** Every treatment with a kit, at one site on one date. */
+export async function treatmentReadiness(siteId: string, date: string): Promise<Readiness> {
+  return computeTreatmentReadiness({ siteId, date, ...(await loadInputs(date)) })
+}
+
+/** v3's surgical-only readiness, kept as a wrapper: the v3 surgical kit list through the same computation. */
+export async function surgicalReadiness(siteId: string, date: string): Promise<Readiness> {
+  const { templates: _t, ...rest } = await loadInputs(date)
+  void _t
+  return computeReadiness({ siteId, date, ...rest })
 }
 
 /** ISO date offsetDays from now, worked out the same way as the demo appointments. */
@@ -154,4 +199,39 @@ export function shortfallSentence(r: Readiness, when = 'Tomorrow'): string {
   const what = r.shortfalls.map((s) => plural(s.short, s.label)).join(' and ')
   const n = Object.values(affected).reduce((a, b) => a + b, 0)
   return `${when}'s ${describeAppointments(affected)} ${n === 1 ? 'is' : 'are'} short ${what}`
+}
+
+// ---------- v5: the pick sheet, grouped by surgery and time ----------
+
+export interface SheetLine { key: string; label: string; qty: number; kind: 'item' | 'scan' | 'check'; where?: string; short: boolean }
+export interface SheetAppt { appointmentId: string; time?: string; treatment: string; lines: SheetLine[] }
+export interface SheetRoom { roomId: string; room: string; appts: SheetAppt[] }
+
+/** Tomorrow's kit, surgery by surgery and appointment by appointment, so each tray is laid out in order. */
+export function pickSheet(r: Readiness, templates: KitTemplate[], products: Pick<Product, 'id' | 'name' | 'archived' | 'category' | 'usageMode'>[], locations: Location[]): SheetRoom[] {
+  const byId = new Map(locations.map((l) => [l.id, l]))
+  const name = new Map(products.map((p) => [p.id, p.name]))
+  const short = new Set(r.shortfalls.map((s) => s.match.toLowerCase()))
+  const rooms = new Map<string, SheetRoom>()
+  for (const a of [...r.appointments].sort((x, y) => (x.time ?? '99').localeCompare(y.time ?? '99'))) {
+    const t = templateFor(templates, a.treatment)
+    if (!t) continue
+    const roomId = a.roomId ?? 'unassigned'
+    const roomName = byId.get(roomId)?.name ?? 'No surgery set'
+    const lines: SheetLine[] = t.lines.map((l, i) => {
+      if (l.mode === 'check') return { key: `${a.id}:${i}`, label: lineLabel(l), qty: l.perCase, kind: 'check' as const, short: false }
+      const want = l.mode === 'scan' ? 'traceable' : 'kit'
+      const ids = lineProducts(l, products).filter((p) => usageModeOf(p) === want).map((p) => p.id)
+      const rows = r.pick.filter((p) => ids.includes(p.productId))
+      const best = rows.find((p) => p.path.startsWith(roomName)) ?? rows[0]
+      return {
+        key: `${a.id}:${i}`, label: best ? best.name : name.get(ids[0]) ?? l.match, qty: l.perCase, kind: l.mode === 'scan' ? 'scan' as const : 'item' as const,
+        where: best?.path, short: short.has(l.match.toLowerCase()),
+      }
+    })
+    const room = rooms.get(roomId) ?? { roomId, room: roomName, appts: [] }
+    room.appts.push({ appointmentId: a.id, time: a.time, treatment: a.treatment, lines })
+    rooms.set(roomId, room)
+  }
+  return [...rooms.values()].sort((a, b) => a.room.localeCompare(b.room))
 }

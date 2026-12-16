@@ -712,3 +712,5 @@ html.glove .v-chip { min-height: 56px; }
 .end-row .grow { flex: 1; min-width: 140px; }
 .photo-btn { cursor: pointer; }
 .s-card.note-card { background: var(--brand-soft); color: var(--ink); }
+.sheet-appt { margin: 8px 0 18px; }
+.pick-row.short { border-color: var(--bad); }

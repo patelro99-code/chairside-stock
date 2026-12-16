@@ -9,7 +9,7 @@ import { RequestCard, useOpenRequests, useTake } from '../pages/Requests'
 import { Empty, Icon, Todo, firstName, money, useWide } from './kit'
 import { loadTodo } from './data'
 import { Desk } from './Desk'
-import { ReadinessCard, TomorrowRow, useReadiness, READINESS_ROLES } from './Tomorrow'
+import { ReadinessCard, TonightCard, TomorrowRow, useReadiness, READINESS_ROLES, TONIGHT_FROM_HOUR } from './Tomorrow'
 import type { Role } from '../lib/types'
 import { ChangesCard, useChanges } from '../components/Changes'
 import { loadClinicExtras } from './data'
@@ -123,7 +123,7 @@ export function Home() {
     <div className="screen">
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
-      <ReadinessCard view={tomorrow} role={role} />
+      {new Date().getHours() >= TONIGHT_FROM_HOUR ? <TonightCard view={tomorrow} role={role} /> : <ReadinessCard view={tomorrow} role={role} />}
       {boss ? <SuggestionCard siteIds={user.siteIds} /> : null}
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
       {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
