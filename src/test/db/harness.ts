@@ -1,7 +1,7 @@
 // A real Postgres (PGlite, in-process) with the bits of Supabase the migrations lean on stubbed:
 // auth.users, auth.uid(), auth.role() (read from a session setting, like PostgREST's request.jwt.claim.*),
 // storage.buckets / storage.objects / storage.foldername, and the anon / authenticated / service_role roles.
-// Migrations 0001-0004 are applied unchanged, in order. Checks then run as a non-superuser so RLS applies.
+// Migrations 0001-0005 are applied unchanged, in order. Checks then run as a non-superuser so RLS applies.
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -32,7 +32,7 @@ grant usage on schema public to anon, authenticated, service_role;
 grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
 `
 
-export const MIGRATIONS = ['0001_init.sql', '0002_review_fixes.sql', '0003_workflow.sql', '0004_supplier_network.sql']
+export const MIGRATIONS = ['0001_init.sql', '0002_review_fixes.sql', '0003_workflow.sql', '0004_supplier_network.sql', '0005_onboarding_ai.sql']
 
 export async function freshDb(): Promise<PGlite> {
   const db = new PGlite({ extensions: { pgcrypto } })
