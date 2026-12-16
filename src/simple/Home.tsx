@@ -14,7 +14,7 @@ import type { Role } from '../lib/types'
 import { ChangesCard, useChanges } from '../components/Changes'
 import { loadClinicExtras } from './data'
 import { StartChoice } from './Start'
-import { LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
+import { KitLearningCard, LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
 import { TodayFeed } from './Today'
 import { useShelves } from './Shelves'
@@ -124,6 +124,7 @@ export function Home() {
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
       {new Date().getHours() >= TONIGHT_FROM_HOUR ? <TonightCard view={tomorrow} role={role} /> : <ReadinessCard view={tomorrow} role={role} />}
+      {boss ? <KitLearningCard siteIds={user.siteIds} /> : null}
       {boss ? <SuggestionCard siteIds={user.siteIds} /> : null}
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
       {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}

@@ -2,6 +2,7 @@
 // Kits learn from end checks, but a person decides (A11): an edited kit says who changed it and stays as they left it.
 
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { getSettings, resetKitTemplate, saveKitTemplate, saveSettings } from '../lib/repo'
@@ -57,7 +58,8 @@ export function KitsPage() {
   const templates = useLiveQuery(() => db.kitTemplates.toArray(), [])
   const users = useLiveQuery(() => db.users.toArray(), [])
   const [disc, setDisc] = useState<Discipline | 'all'>('all')
-  const [open, setOpen] = useState<string>()
+  const [params] = useSearchParams()
+  const [open, setOpen] = useState<string | undefined>(params.get('kit') ?? undefined)
   if (!templates || !user) return null
   const editable = can(user.role, 'edit_kits')
   const shown = templates.filter((t) => disc === 'all' || t.discipline === disc).sort((a, b) => a.discipline.localeCompare(b.discipline) || a.treatment.localeCompare(b.treatment))
