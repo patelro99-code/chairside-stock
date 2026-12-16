@@ -24,6 +24,7 @@ export function poRows(ctx: PODocContext) {
     return {
       sku: item?.sku ?? '?', name: product?.name ?? l.productId, unit: product?.unit ?? '', packs: l.packs,
       packQty: item?.packQty ?? 1, price: l.unitPricePence, total: l.packs * l.unitPricePence,
+      demo: !!item && (!!item.demo || item.priceSource === 'demo'),
     }
   })
 }
@@ -38,8 +39,9 @@ export function poEmail(ctx: PODocContext) {
     ctx.accountNumber ? `Account number: ${ctx.accountNumber}` : 'Account number: to be added by the practice',
     `Deliver to: ${ctx.deliveryAddress}`,
     '',
-    ...poRows(ctx).map((r) => `${r.sku.padEnd(12)} x${String(r.packs).padEnd(4)} ${r.name} (${r.unit}) @ ${gbp(r.price)} = ${gbp(r.total)}`),
+    ...poRows(ctx).map((r) => `${r.sku.padEnd(12)} x${String(r.packs).padEnd(4)} ${r.name} (${r.unit}) @ ${gbp(r.price)} = ${gbp(r.total)}${r.demo ? ' (Demo price)' : ''}`),
     '',
+    ...(poRows(ctx).some((r) => r.demo) ? ['Prices marked Demo are made up for the demo. They are not quotes.', ''] : []),
     `Subtotal ${gbp(po.subtotalPence)} · Delivery ${gbp(po.deliveryPence)} · VAT ${gbp(po.vatPence)} · Total ${gbp(po.totalPence)}`,
     '',
     'Please reply to confirm prices, stock and the delivery date, quoting the PO number.',
@@ -130,7 +132,7 @@ export function poPdf(ctx: PODocContext): Uint8Array {
     if (y < 120) {
       page = { text: [], lines: [] }; pages.push(page); y = 790; head()
     }
-    T(50, y, clip(r.sku, 16)); T(140, y, clip(`${r.name} (${r.unit})`, 44)); T(370, y, String(r.packs))
+    T(50, y, clip(r.sku, 16)); T(140, y, clip(`${r.demo ? 'Demo price · ' : ''}${r.name} (${r.unit})`, 44)); T(370, y, String(r.packs))
     T(420, y, gbp(r.price)); T(500, y, gbp(r.total)); y -= 16
   }
   page.lines.push([50, y + 8, 545, y + 8]); y -= 8

@@ -3,6 +3,8 @@
 // Pure functions: no database access, so they are tested directly.
 
 import type { InvoiceLine, OrderLine, PurchaseOrder, Settings, Supplier, SupplierItem } from './types'
+import type { DataSource, GenericItem, PriceSource, Product, Substitution } from './types'
+import { allowedProducts, effectiveSubstitution, pricePerUnit, unitsPerPack } from './catalogue'
 
 export const DEFAULT_VAT = 0.2
 
@@ -266,4 +268,158 @@ export function matchInvoice(
   const blocking = notes.filter((n) => !n.includes('not yet received'))
   // Billing for goods not yet received is a mismatch only if the money is over what arrived (caught above).
   return { ok: blocking.length === 0, notes, expectedNetPence: expectedNet }
+}
+
+// ---------- v6: price per clinical unit, provenance and equivalents (C3, C8) ----------
+// compareOffers above is unchanged: it compares one product. The functions below compare
+// branded variants of one generic item, per clinical unit, and say where every price came from.
+
+
+/** Default days before a price is called stale (C3): supplier files and invoices 90, the supplier portal 30. */
+export const PRICE_FRESH_DAYS: Record<PriceSource, number> = { supplier_file: 90, invoice: 90, manual: 90, demo: 90, portal: 30 }
+
+export const PRICE_SOURCE_LABEL: Record<PriceSource, string> = {
+  supplier_file: 'Supplier price file', portal: 'Supplier portal', invoice: 'Last price paid', manual: 'Typed in', demo: 'Demo',
+}
+
+export interface Provenance {
+  source: PriceSource
+  label: string
+  /** "Demo" on every demo price (C3), on screens, exports and order drafts. */
+  demo: boolean
+  date: string
+  stale: boolean
+  /** Short line for a screen, e.g. "Demo price · 4 Sept" or "Price from 4 Sept, may have changed". */
+  text: string
+}
+
+const shortDate = (iso: string) => {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'June', 'July', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()]
+  return `${d.getUTCDate()} ${m}`
+}
+
+/** Where a price came from, how old it is and whether it is stale. */
+export function priceProvenance(item: Pick<SupplierItem, 'priceSource' | 'priceSourceId' | 'priceUpdatedAt' | 'demo'>, now: string, sources: Pick<DataSource, 'id' | 'priceFreshDays'>[] = []): Provenance {
+  const source: PriceSource = item.priceSource ?? 'manual'
+  const demo = !!item.demo || source === 'demo'
+  const fresh = sources.find((s) => s.id === item.priceSourceId)?.priceFreshDays ?? PRICE_FRESH_DAYS[source]
+  const ageDays = (Date.parse(now) - Date.parse(item.priceUpdatedAt)) / 86_400_000
+  const stale = Number.isFinite(ageDays) && ageDays > fresh
+  const when = shortDate(item.priceUpdatedAt)
+  const text = stale ? `Price from ${when}, may have changed` : `${demo ? 'Demo price' : PRICE_SOURCE_LABEL[source]} · ${when}`
+  return { source, label: demo ? 'Demo' : PRICE_SOURCE_LABEL[source], demo, date: item.priceUpdatedAt, stale, text: demo && stale ? `Demo price. ${text}` : text }
+}
+
+/** "£0.52 per compule (Demo)" style text. Every demo price carries "Demo" (C3). */
+export function perUnitText(pence: number, unit: string | undefined, demo: boolean): string {
+  return `£${(pence / 100).toFixed(2)} per ${unit ?? 'unit'}${demo ? ' (Demo)' : ''}`
+}
+
+export interface EquivalentOffer {
+  product: Pick<Product, 'id' | 'name'> & Partial<Pick<Product, 'brand' | 'productLine' | 'variantLabel'>>
+  item: SupplierItem
+  supplier: Supplier
+  /** Price per clinical unit, ex VAT, in pence (may be fractional). */
+  perUnitPence: number
+  unitsPerPack: number
+  provenance: Provenance
+  /** True when this is the product that was asked for. */
+  asked: boolean
+}
+
+export interface EquivalentInput {
+  /** What was asked: a product, a generic item, or both (a product chosen for a generic). */
+  productId?: string
+  genericId?: string
+  substitution?: Substitution
+  listedProductIds?: string[]
+  products: (Pick<Product, 'id' | 'name' | 'category' | 'archived' | 'genericId' | 'attributes'> & Partial<Pick<Product, 'brand' | 'productLine' | 'variantLabel' | 'mergedInto'>>)[]
+  generics: Pick<GenericItem, 'id' | 'attributeSchemaId' | 'attributes' | 'category'>[]
+  items: SupplierItem[]
+  suppliers: Supplier[]
+  ticked?: string[]
+  sources?: Pick<DataSource, 'id' | 'priceFreshDays'>[]
+  now: string
+}
+
+/**
+ * Every offer for the products the dentist's policy allows, cheapest per clinical unit first.
+ * The policy decides the set (C8): implants, components, biomaterials and medicines are always exact.
+ */
+export function compareEquivalents(input: EquivalentInput): EquivalentOffer[] {
+  const allowed = allowedProducts(
+    { productId: input.productId, genericId: input.genericId, substitution: input.substitution, listedProductIds: input.listedProductIds },
+    input.products, input.generics,
+  )
+  const sById = new Map(input.suppliers.map((s) => [s.id, s]))
+  const out: EquivalentOffer[] = []
+  for (const p of allowed) {
+    for (const i of input.items) {
+      if (i.productId !== p.id || !sById.has(i.supplierId)) continue
+      if (input.ticked && !input.ticked.includes(i.supplierId)) continue
+      out.push({
+        product: p, item: i, supplier: sById.get(i.supplierId)!, perUnitPence: pricePerUnit(i), unitsPerPack: unitsPerPack(i),
+        provenance: priceProvenance(i, input.now, input.sources), asked: p.id === input.productId,
+      })
+    }
+  }
+  return out.sort((a, b) => Number(b.item.inStock !== false) - Number(a.item.inStock !== false) || a.perUnitPence - b.perUnitPence)
+}
+
+export interface EquivalentSuggestion {
+  productId: string
+  suggestedProductId: string
+  supplierId: string
+  supplierItemId: string
+  savingPercent: number
+  /** e.g. "Gradia Direct A2 is 18% cheaper per compule at Northfield (demo). Dr Shah allows any equivalent." */
+  text: string
+}
+
+export interface EquivalentNeed {
+  productId: string
+  genericId?: string
+  substitution?: Substitution
+  listedProductIds?: string[]
+  /** Who set the policy, for the sentence, e.g. "Dr Shah". */
+  allowedBy?: string
+}
+
+/**
+ * C8: a cheaper equivalent is only ever a suggestion beside the basket, never a swap.
+ * Returns at most one suggestion per need, when an allowed variant is at least `minSavingPercent` cheaper per unit.
+ */
+export function suggestCheaperEquivalents(
+  plan: Pick<Plan, 'bySupplier'>, needs: EquivalentNeed[], ctx: Omit<EquivalentInput, 'productId' | 'genericId' | 'substitution' | 'listedProductIds'> & { clinicalUnitOf?: (genericId?: string) => string | undefined; minSavingPercent?: number },
+): EquivalentSuggestion[] {
+  const out: EquivalentSuggestion[] = []
+  const iById = new Map(ctx.items.map((i) => [i.id, i]))
+  const pById = new Map(ctx.products.map((p) => [p.id, p]))
+  for (const n of needs) {
+    const line = plan.bySupplier.flatMap((s) => s.lines).find((l) => l.productId === n.productId)
+    if (!line) continue
+    const chosen = iById.get(line.supplierItemId)
+    if (!chosen) continue
+    const asked = pById.get(n.productId)
+    const sub = effectiveSubstitution(n.substitution, asked?.category)
+    if (sub === 'exact') continue
+    const offers = compareEquivalents({ ...ctx, productId: n.productId, genericId: n.genericId ?? asked?.genericId, substitution: sub, listedProductIds: n.listedProductIds })
+      .filter((o) => !o.asked && o.item.inStock !== false)
+    const best = offers[0]
+    if (!best) continue
+    const mine = pricePerUnit(chosen)
+    const saving = Math.round((1 - best.perUnitPence / mine) * 100)
+    if (saving < (ctx.minSavingPercent ?? 5)) continue
+    const unit = ctx.clinicalUnitOf?.(n.genericId ?? asked?.genericId) ?? 'unit'
+    const where = `${best.supplier.name.replace(/\s*\(demo\)\s*$/i, '').replace(/\s+Dental Supply$/i, '')}${best.provenance.demo ? ' (demo)' : ''}`
+    const name = best.product.productLine && best.product.variantLabel ? `${best.product.productLine} ${best.product.variantLabel}` : best.product.name
+    const policy = sub === 'any_equivalent' ? 'allows any equivalent' : 'allows this one'
+    out.push({
+      productId: n.productId, suggestedProductId: best.product.id, supplierId: best.supplier.id, supplierItemId: best.item.id, savingPercent: saving,
+      text: `${name} is ${saving}% cheaper per ${unit} at ${where}.${n.allowedBy ? ` ${n.allowedBy} ${policy}.` : ''}`,
+    })
+  }
+  return out
 }
