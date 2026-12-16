@@ -1,0 +1,6 @@
+primaryDi|deviceId|deviceIdType|deviceIdIssuingAgency|containsDINumber|pkgQuantity|pkgDiscontinueDate|pkgStatus|pkgType
+05099009100014|05099009100014|Primary|GS1||||In Commercial Distribution|
+05099009100014|15099009100011|Package|GS1|05099009100014|12||In Commercial Distribution|Box
+05099009100014|25099009100018|Package|GS1|15099009100011|3||In Commercial Distribution|Case
+05099009100021|05099009100021|Primary|GS1||||In Commercial Distribution|
+05099009100021|15099009100028|Package|GS1|05099009100021|5||In Commercial Distribution|Box

@@ -1,0 +1,4 @@
+primaryDi|publicDeviceRecordKey|publicVersionStatus|brandName|versionModelNumber|catalogNumber|dunsNumber|companyName|deviceCount|deviceDescription|gmdnPTName|gmdnPTDefinition
+05099009100014|demo-key-0001|Published|DemoSuture|DS-40-RC19|DEMO-SUT-4019|000000000|Demo Devices Inc. (fictional)|1|Absorbable braided suture 4-0, 3/8 circle reverse cutting 19mm, 45cm|Demo GMDN term (must be dropped)|Demo GMDN definition (must be dropped)
+05099009100021|demo-key-0002|Published|DemoFlow|DF-A2|DEMO.FLW-A2|000000000|Demo Devices Inc. (fictional)|1|"Flowable composite A2, syringe 2g"|Demo GMDN term|Demo GMDN definition
+05099001234560|demo-key-0003|Published|Broken|X|DEMO-BAD|000000000|Demo Devices Inc. (fictional)|1|Bad check digit row||

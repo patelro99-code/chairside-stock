@@ -2,7 +2,7 @@
 // Every status change in the app goes through `assertTransition`, so an illegal jump
 // (e.g. paying an unmatched invoice, or receiving an order that was never sent) fails loudly.
 
-import type { Appointment, AppointmentStatus, InstallStatus, InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
+import type { Appointment, AppointmentStatus, ImportStatus, InstallStatus, InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
 
 export class TransitionError extends Error {}
 
@@ -83,6 +83,19 @@ export const apptStatus = (a: Pick<Appointment, 'status'>): AppointmentStatus =>
 
 /** How long after Done a manager may still undo it. */
 export const UNDO_DONE_HOURS = 24
+
+/**
+ * v6: a catalogue import. Mirrored by catalogue_import_transition_ok() in 0007_branded_catalogue.sql, which also refuses
+ * 'applied' unless the import's data source is approved (C2). Re-matching after a review is allowed.
+ */
+export const IMPORT_FLOW: Graph<ImportStatus> = {
+  uploaded: ['parsed', 'discarded'],
+  parsed: ['matched', 'discarded'],
+  matched: ['reviewed', 'matched', 'discarded'],
+  reviewed: ['applied', 'matched', 'discarded'],
+  applied: [],
+  discarded: [],
+}
 
 export const PAYMENT_FLOW: Graph<Payment['status']> = {
   initiated: ['succeeded', 'failed'],

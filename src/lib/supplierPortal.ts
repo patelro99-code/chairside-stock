@@ -12,6 +12,7 @@ import { stepReturn } from './returns'
 import { applyAmendments, ConflictError, PRACTICE_NAME, priced, shortName } from './purchasing'
 import { audit, currentPrincipal, getSettings, notify, PermissionError, requireSupplier, tx, write } from './repo'
 import { parseCatalogueCsv } from './adapters'
+import { parseCatalogueFile } from './catalogueImport'
 import { stockConfirmed } from './freshness'
 import type {
   AdvanceShipNotice, AmendmentKind, ASNLine, Category, POAmendment, POStatus, PriceProposal, PriceProposalRow, PurchaseOrder, SignOffRole, SupplierUser,
@@ -245,7 +246,19 @@ export async function proposePriceList(rows: PriceProposalRow[] | string, effect
     if (typeof rows === 'string') {
       const parsed = parseCatalogueCsv(rows)
       if (parsed.errors.length) throw new Error(parsed.errors[0])
-      list = parsed.rows.map((r) => ({ sku: r.sku, name: r.name, packQty: r.packQty, pricePence: r.pricePence }))
+      // v6: the richer parser reads REF, GTIN and pack columns when the list has them (an invalid GTIN is refused).
+      const rich = parseCatalogueFile(rows)
+      const bad = rich.errors.find((e) => /GTIN/.test(e.message))
+      if (bad) throw new Error(`Row ${bad.rowNo}: ${bad.message}`)
+      list = parsed.rows.map((r) => {
+        const x = rich.rows.find((y) => y.sku === r.sku)
+        return {
+          sku: r.sku, name: r.name, packQty: r.packQty, pricePence: r.pricePence,
+          ...(x?.ref ? { ref: x.ref } : {}), ...(x?.gtin ? { gtin14: x.gtin } : {}), ...(x?.unitsPerPack && rich.mapping.unitsPerPack !== undefined ? { unitsPerPack: x.unitsPerPack } : {}),
+          ...(x?.packDescription && rich.mapping.packDescription !== undefined && rich.mapping.unitsPerPack !== undefined ? { packDescription: x.packDescription } : {}),
+          ...(x?.listPricePence !== undefined ? { listPricePence: x.listPricePence } : {}),
+        }
+      })
     } else list = rows
     if (!list.length) throw new Error('The price list is empty')
     const items = await db.supplierItems.where('supplierId').equals(account.supplierId).toArray()
@@ -404,5 +417,10 @@ export async function portalUser(): Promise<{ id: string; name: string; role: st
 /** For the supplier's catalogue screen: a CSV template of their own items at this practice. */
 export async function priceListCsvTemplate(): Promise<string> {
   const views = await catalogue()
-  return ['sku,name,pack_qty,price', ...views.flatMap((v) => v.items.map((i) => `${i.sku},"${i.name}",${i.packQty},${(i.pricePence / 100).toFixed(2)}`))].join('\n')
+  const items = new Map((await db.supplierItems.toArray()).map((i) => [i.id, i]))
+  // v6: the richer columns (manufacturer REF, GTIN of the pack sold, units per pack, pack description, list price).
+  return ['sku,name,pack_qty,price,manufacturer_ref,gtin,units_per_pack,pack_description,list_price', ...views.flatMap((v) => v.items.map((i) => {
+    const it = items.get(i.supplierItemId)
+    return `${i.sku},"${i.name}",${i.packQty},${(i.pricePence / 100).toFixed(2)},${it?.manufacturerRef ?? ''},${it?.gtin14 ?? ''},${it?.unitsPerPack ?? ''},"${it?.packDescription ?? ''}",${it?.listPricePence !== undefined ? (it.listPricePence / 100).toFixed(2) : ''}`
+  }))].join('\n')
 }

@@ -99,9 +99,9 @@ export function checkGtin(raw: string | undefined): { gtin14?: string; error?: s
   return { gtin14: toGtin14(digits) }
 }
 
-/** Demo GTINs use the invented prefix 509900 (the seed's own). Any other prefix in seed data is a mistake. */
-export const DEMO_GTIN_PREFIX = '0509900'
-export const isDemoGtin = (g: string) => toGtin14(g).startsWith(DEMO_GTIN_PREFIX)
+/** Demo GTINs use the invented prefix 509900 (the seed's own), after the GTIN-14 indicator digit. Any other prefix in seed data is a mistake. */
+export const DEMO_GTIN_PREFIX = '509900'
+export const isDemoGtin = (g: string) => toGtin14(g).slice(1, 7) === DEMO_GTIN_PREFIX
 
 // ---------- substitution (C8) ----------
 

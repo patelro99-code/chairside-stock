@@ -16,23 +16,29 @@ export type Action =
   | 'edit_kits'
   /** v5: undo Done within 24 hours, reversing the kit movements. Managers only, audited. */
   | 'undo_done'
+  /** v6 (C2): approve a data source so its rows may leave staging. Owners only. */
+  | 'approve_source'
+  /** v6: undo a product merge. Managers and owners. */
+  | 'undo_merge'
+  /** v6: set your own usual products. Dentists and associates. */
+  | 'set_preferences'
 
 const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine', 'set_first_level', 'mark_done']
 
 const MATRIX: Record<Role, Action[]> = {
   nurse: FLOOR,
-  dentist: [...FLOOR, 'export_implants', 'edit_kits'],
-  associate: ['stocktake', 'transfer', 'use', 'request_item', 'record_implant', 'export_implants', 'mark_done'],
+  dentist: [...FLOOR, 'export_implants', 'edit_kits', 'set_preferences'],
+  associate: ['stocktake', 'transfer', 'use', 'request_item', 'record_implant', 'export_implants', 'mark_done', 'set_preferences'],
   manager: [
     ...FLOOR, 'approve_order', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
-    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done',
+    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done', 'undo_merge',
   ],
   // Finance lead: invoices and payments, read-only on stock. Cannot approve the orders they pay.
   finance: ['record_invoice', 'pay_invoice', 'view_audit', 'view_spend'],
   owner: [
     ...FLOOR, 'approve_order', 'approve_order_high', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
     'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'pay_invoice', 'pay_invoice_high',
-    'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done',
+    'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done', 'approve_source', 'undo_merge', 'set_preferences',
   ],
 }
 

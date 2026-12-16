@@ -756,7 +756,11 @@ export interface AdvanceShipNotice {
   sentBy: string
 }
 
-export interface PriceProposalRow { supplierItemId?: string; sku: string; name?: string; packQty?: number; pricePence: number }
+export interface PriceProposalRow {
+  supplierItemId?: string; sku: string; name?: string; packQty?: number; pricePence: number
+  /** v6: the richer columns a portal list may carry. */
+  ref?: string; gtin14?: string; unitsPerPack?: number; packDescription?: string; listPricePence?: number
+}
 
 export interface PriceProposal {
   id: string
