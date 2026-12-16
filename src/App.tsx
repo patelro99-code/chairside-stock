@@ -47,6 +47,7 @@ import { BottomSheet } from './ui/kit'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
+import { dailyImageCheck } from './lib/images'
 import type { Role } from './lib/types'
 
 /** Glove mode is on by default for floor roles on this phone, until someone switches it off. */
@@ -211,6 +212,8 @@ function BottomNav({ onWelcome }: { onWelcome: () => void }) {
 function ScrollTop() {
   const { pathname } = useLocation()
   useEffect(() => { window.scrollTo?.(0, 0) }, [pathname])
+  // v6 (C5): once a day, licences past their end date stop their images showing.
+  useEffect(() => { void dailyImageCheck() }, [])
   return null
 }
 
