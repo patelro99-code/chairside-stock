@@ -203,7 +203,11 @@ export function suggestLevels(i: SuggestInput): SuggestedLevels {
   }
   if ((i.category === 'implant' || i.category === 'component') && (i.booked14 ?? 0) > keepAtLeast) { keepAtLeast = i.booked14!; floors.push('booked cases') }
   topUpTo = Math.max(topUpTo, keepAtLeast)
-  const reason = `${usageWords(i.forecast.perDay)} and delivery takes ${i.leadDays} day${i.leadDays === 1 ? '' : 's'}.`
+  let reason = `${usageWords(i.forecast.perDay)} and delivery takes ${i.leadDays} day${i.leadDays === 1 ? '' : 's'}.`
+  // Say where a bigger number comes from, so a person can judge it (A2: a plain reason with every suggestion).
+  if (floors.includes('booked cases')) reason += ` ${i.booked14} booked for surgery in the next 2 weeks.`
+  else if ((i.bookedUnits ?? 0) > 0) reason += ` Plus ${i.bookedUnits} for booked surgery.`
+  if (floors.includes('emergency')) reason += ' Emergency stock never goes below its current level.'
   return { keepAtLeast, topUpTo, safetyStock: m.safetyStock, cappedByExpiry, floors, reason }
 }
 

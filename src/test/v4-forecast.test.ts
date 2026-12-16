@@ -231,3 +231,11 @@ describe('the seeded practice', () => {
     expect((await recomputeSuggestions('site-n', { force: true, productIds: ['prod-16'] })).unusual).toEqual([])
   })
 })
+
+describe('reasons explain bigger numbers', () => {
+  it('names the booked surgery added on top of usage', async () => {
+    const { suggestLevels } = await import('../lib/forecast')
+    const r = suggestLevels({ forecast: fc(1 / 7, 0.3), category: 'biomaterial', leadDays: 3, reviewDays: 7, bookedUnits: 4 }).reason
+    expect(r).toBe('You use about 1 a week and delivery takes 3 days. Plus 4 for booked surgery.')
+  })
+})
