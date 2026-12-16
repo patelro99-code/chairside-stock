@@ -5,7 +5,7 @@ import { gtinCheckDigit } from './gs1'
 import { PRACTICE_ID } from './repo'
 import { deliveryFor, vatOf } from './pricing'
 import type {
-  AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser,
+  AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser, InstallerUser, PracticeSetup,
   Appointment, Batch, Category, ChairsideRequest, EmailDispatch, Invoice, Location, Movement, OrderLine, Product, PurchaseOrder,
   StockLevelRule, Supplier, SupplierItem, User,
 } from './types'
@@ -141,6 +141,12 @@ export const SUPPLIER_USERS: SupplierUser[] = [
   { id: 'su-ax-admin', name: 'Nina (Apex admin)', role: 'supplier_admin', supplierOrgId: 'org-ax' },
 ]
 
+// v4: two clearly fictional Chairside Stock installers. Not practice staff: they reach a practice only through a grant.
+export const INSTALLERS: InstallerUser[] = [
+  { id: 'inst-robin', name: 'Robin (installer, demo)' },
+  { id: 'inst-casey', name: 'Casey (installer, demo)' },
+]
+
 const PORTAL = new Set(['sup-nf', 'sup-ax'])
 
 export const SUPPLIER_ORGS: SupplierOrg[] = SUPPLIERS.map((s) => ({
@@ -194,7 +200,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 6
+export const SEED_VERSION = 7
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -207,6 +213,9 @@ export async function seedDemo(force = false) {
     await db.supplierOrgs.bulkAdd(SUPPLIER_ORGS)
     await db.supplierAccounts.bulkAdd(SUPPLIER_ACCOUNTS)
     await db.supplierUsers.bulkAdd(SUPPLIER_USERS)
+    await db.installerUsers.bulkAdd(INSTALLERS)
+    // v4: Riverside was set up by hand before onboarding existed: it is live, and its levels are the practice's own.
+    await db.practiceSetup.add({ id: 'setup', practiceId: PRACTICE_ID, mode: 'install_self', levelsAtStart: 'practice', status: 'live', liveAt: new Date(Date.now() - 3 * 86400000).toISOString() } satisfies PracticeSetup)
 
     const products: Product[] = []
     const items: SupplierItem[] = []
@@ -214,6 +223,7 @@ export async function seedDemo(force = false) {
     const batches: Batch[] = []
     const movements: Movement[] = []
     const at = new Date(Date.now() - 3 * 86400000).toISOString()
+    const storeKeys = new Map<string, { shelf: string; batchId?: string; qty: number; min: number; max: number }>()
 
     PRODUCTS.forEach((p, i) => {
       const id = `prod-${i + 1}`
@@ -240,7 +250,7 @@ export async function seedDemo(force = false) {
         const implantish = p.cat === 'implant' || p.cat === 'component' || p.cat === 'biomaterial'
         const max = p.cat === 'implant' ? 4 : p.cat.startsWith('emergency') ? 2 : implantish ? 4 : 10
         const min = p.cat === 'implant' ? 2 : p.cat.startsWith('emergency') ? 1 : implantish ? 2 : 5
-        rules.push({ id: `r-${i + 1}-${site}`, locationId: shelf, productId: id, min, max })
+        rules.push({ id: `r-${i + 1}-${site}`, locationId: shelf, productId: id, min, max, source: 'practice' })
         // store quantities: some under the reorder point so the reorder flow has work to do
         const pattern = implantish ? [1, 3, 2, 4] : p.cat.startsWith('emergency') ? [2, 1, 2, 2] : [3, 8, 6, 12, 9, 2, 7]
         const qty = pattern[(i + (site === 'site-s' ? 2 : 0)) % pattern.length]
@@ -254,6 +264,7 @@ export async function seedDemo(force = false) {
           }
         }
         put(shelf, qty, 'store')
+        storeKeys.set(`${i}|${site}`, { shelf, batchId: lots[0]?.id, qty: lots.length ? Math.min(qty, 1) : qty, min, max })
         // surgeries keep a few of the everyday items by the chair
         if (isClinicalConsumable(p)) {
           const s1 = i % 3 === 0 ? 0 : 2
@@ -276,6 +287,7 @@ export async function seedDemo(force = false) {
     await db.rules.bulkAdd(rules)
     await db.batches.bulkAdd(batches)
     await db.movements.bulkAdd(movements)
+    await db.movements.bulkAdd(demoHistory(storeKeys))
 
     const appts: Appointment[] = [
       { id: 'a1', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement' },
@@ -371,3 +383,108 @@ async function seedWorkflow(pidOf: (name: string) => string, items: SupplierItem
 
 // Kits now live in kits.ts; re-exported here so older imports keep working.
 export { KIT_BY_TREATMENT } from './kits'
+
+// ---------- v4: 90 days of usage history for Riverside ----------
+
+/** Small seeded random generator (mulberry32), so the demo history is the same on every device. */
+export function seededRandom(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** Product name prefix, units used per day on average, and how often uses are scanned (the rest show up at counts). */
+export const HISTORY_PLAN: { name: string; perDay: number; scanned: number; sites: string[]; spike?: { from: number; to: number; x: number } }[] = [
+  { name: 'Nitrile exam gloves M', perDay: 0.7, scanned: 0.8, sites: ['site-n', 'site-s'] },
+  { name: 'Nitrile exam gloves S', perDay: 0.3, scanned: 0.8, sites: ['site-n'] },
+  // the sudden spike: masks tripled for a fortnight (a respiratory season, say), then settled back
+  { name: 'Type IIR face masks', perDay: 0.4, scanned: 0.7, sites: ['site-n', 'site-s'], spike: { from: -30, to: -16, x: 3 } },
+  { name: 'Patient bibs', perDay: 0.15, scanned: 0.6, sites: ['site-n'] },
+  { name: 'Saliva ejectors', perDay: 0.4, scanned: 0.6, sites: ['site-n', 'site-s'] },
+  { name: 'Cotton rolls No.2', perDay: 0.2, scanned: 0.6, sites: ['site-n'] },
+  { name: 'Universal composite A2', perDay: 0.25, scanned: 0.9, sites: ['site-n'] },
+  { name: 'Articaine 4%', perDay: 0.3, scanned: 0.9, sites: ['site-n', 'site-s'] },
+  { name: 'Sterilisation pouches', perDay: 0.5, scanned: 0.5, sites: ['site-n'] },
+  { name: 'Surface disinfectant wipes', perDay: 0.3, scanned: 0.6, sites: ['site-n'] },
+  { name: 'Implant drill kit irrigation set', perDay: 0.08, scanned: 1, sites: ['site-n'] },
+  { name: 'Sterile surgical drapes', perDay: 0.1, scanned: 0.9, sites: ['site-n'] },
+  { name: 'Paper points', perDay: 0.1, scanned: 0.7, sites: ['site-n'] },
+  { name: 'Disposable gowns', perDay: 0.2, scanned: 0.7, sites: ['site-n', 'site-s'] },
+  // slow movers: implants, components, sutures, membranes, grafts
+  { name: 'Sutures 4-0 PTFE', perDay: 0.12, scanned: 1, sites: ['site-n'] },
+  { name: 'Sutures 5-0 resorbable', perDay: 0.1, scanned: 1, sites: ['site-n'] },
+  { name: 'Collagen membrane', perDay: 0.14, scanned: 1, sites: ['site-n', 'site-s'] },
+  { name: 'Xenograft granules', perDay: 0.07, scanned: 1, sites: ['site-n'] },
+  { name: 'BLX implant 4.0', perDay: 0.06, scanned: 1, sites: ['site-n'] },
+  { name: 'Healing abutment', perDay: 0.08, scanned: 1, sites: ['site-n'] },
+]
+
+/**
+ * Weekly counts and scanned uses for about 20 products over the 90 days before the demo's stock counts.
+ * Everything is dated before those counts, on the same shelf and batch they reset, and the last history count equals
+ * the demo count, so today's levels are exactly what they were in v3. Receipts top the shelf up when it runs low;
+ * any excess before the final count goes back as a return to the supplier (not demand).
+ */
+function demoHistory(storeKeys: Map<string, { shelf: string; batchId?: string; qty: number; min: number; max: number }>): Movement[] {
+  const out: Movement[] = []
+  const rnd = seededRandom(20261216)
+  const poisson = (lambda: number) => { const L = Math.exp(-lambda); let k = 0, p = 1; do { k++; p *= rnd() } while (p > L); return k - 1 }
+  const day = (offset: number, hour: number) => { const d = new Date(); d.setDate(d.getDate() + offset); d.setHours(hour, 0, 0, 0); return d.toISOString() }
+  HISTORY_PLAN.forEach((plan) => {
+    const i = PRODUCTS.findIndex((p) => p.name.startsWith(plan.name))
+    if (i < 0) return
+    for (const site of plan.sites) {
+      const k = storeKeys.get(`${i}|${site}`)
+      if (!k) continue
+      const base = { practiceId: PRACTICE_ID, locationId: k.shelf, productId: `prod-${i + 1}`, batchId: k.batchId, userId: 'u-nurse' }
+      let n = 0
+      const mv = (type: Movement['type'], qty: number, at: string, note?: string) => out.push({ ...base, id: `h-${i + 1}-${site}-${n++}`, type, qty, at, note })
+      let level = Math.max(k.max, 4)
+      mv('count', level, day(-94, 8), 'Demo history')
+      for (let d = -93; d <= -4; d++) {
+        const rate = plan.perDay * (plan.spike && d >= plan.spike.from && d <= plan.spike.to ? plan.spike.x : 1)
+        const used = Math.min(level, poisson(rate))
+        if (used > 0) {
+          let scanned = 0
+          for (let u = 0; u < used; u++) if (rnd() < plan.scanned) scanned++
+          if (scanned) mv('use', -scanned, day(d, 11), 'Scanned out')
+          level -= used
+        }
+        if (d === -4) {
+          // land exactly on the demo's count
+          if (level < k.qty) mv('receive', k.qty - level, day(d, 14), 'Demo history delivery')
+          if (level > k.qty) mv('return_out', k.qty - level, day(d, 14), 'Demo history: excess returned')
+          level = k.qty
+          mv('count', level, day(d, 16), 'Weekly count')
+        } else if ((d + 94) % 7 === 0) {
+          mv('count', level, day(d, 16), 'Weekly count')
+        }
+        if (level <= k.min && d < -5) { const add = Math.max(1, k.max - level); mv('receive', add, day(d, 17), 'Demo history delivery'); level += add }
+      }
+    }
+  })
+  return out
+}
+
+/**
+ * Settings > "Start an empty demo practice": the same users, catalogue and suppliers, but no rooms, shelves or stock,
+ * and setup 'not_started', so the start flow can be shown. The practice and its two sites stay, because staff access
+ * is by site. Orders, invoices and requests go too: they belong to the stock that is gone.
+ */
+export async function seedEmptyPractice() {
+  await seedDemo(true)
+  await db.transaction('rw', db.tables, async () => {
+    const keep = new Set((await db.locations.toArray()).filter((l) => l.kind === 'practice' || l.kind === 'site').map((l) => l.id))
+    await db.locations.where('id').noneOf([...keep]).delete()
+    await db.locations.update('prac', { name: 'Meadowbank Dental (demo, empty)' })
+    for (const t of [db.movements, db.rules, db.batches, db.pos, db.emails, db.receipts, db.invoices, db.payments, db.requests, db.notifications, db.returns, db.creditNotes, db.asns, db.stocktakes, db.implants, db.audit, db.outbox]) await t.clear()
+    await db.practiceSetup.put({ id: 'setup', practiceId: PRACTICE_ID, mode: 'as_you_go', levelsAtStart: 'learn', status: 'not_started' })
+    await db.meta.put({ key: 'currentUserId', value: 'u-pm' })
+    await db.meta.put({ key: 'emptyPractice', value: true })
+  })
+}

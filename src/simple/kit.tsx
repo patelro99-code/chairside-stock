@@ -120,6 +120,7 @@ export function plainIssue(i: PickIssue): { title: string; detail?: string } {
     case 'wrong_item': return { title: 'This is a different item from the one asked for.', detail: 'Check the box and scan the right one.' }
     case 'short_dated': return { title: 'This box runs out very soon.', detail: i.message.replace(/^Batch \S+ /, 'It ') + '.' }
     case 'not_fefo': return { title: 'There is an older box to use first.', detail: date ? `Another box runs out sooner (${niceDate(date)}). Use that one if you can.` : undefined }
+    case 'no_batch_photo': return { title: 'Scan the barcode before using it.', detail: 'The picture found the item, but a picture can\'t tell the batch.' }
     case 'no_batch': return { title: 'The batch wasn\'t picked up.', detail: 'Scan the square code on the box so we can track it.' }
   }
 }

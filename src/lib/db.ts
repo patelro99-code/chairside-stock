@@ -6,6 +6,7 @@ import type {
   AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
   Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
   SupplierOrg, SupplierUser, SyncConflict, User,
+  PracticeSetup, InstallerUser, InstallGrant, InstallSession, CapturePhoto, Detection, ProductReference, LevelSuggestion, VisionUsage, DemandEstimate,
 } from './types'
 
 export interface OutboxEntry {
@@ -52,6 +53,16 @@ export class ChairsideDB extends Dexie {
   priceProposals!: Table<PriceProposal, string>
   notifications!: Table<AppNotification, string>
   stocktakes!: Table<StocktakeSession, string>
+  practiceSetup!: Table<PracticeSetup, string>
+  installerUsers!: Table<InstallerUser, string>
+  installGrants!: Table<InstallGrant, string>
+  installSessions!: Table<InstallSession, string>
+  capturePhotos!: Table<CapturePhoto, string>
+  detections!: Table<Detection, string>
+  productReferences!: Table<ProductReference, string>
+  levelSuggestions!: Table<LevelSuggestion, string>
+  visionUsage!: Table<VisionUsage, string>
+  demandEstimates!: Table<DemandEstimate, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -102,6 +113,20 @@ export class ChairsideDB extends Dexie {
     })
     // v5: timed stock-takes for the pilot panel.
     this.version(5).stores({ stocktakes: 'id, locationId, at' })
+    // v6: onboarding and learning stock. Installers have their own table, like supplier users. demandEstimates is a
+    // device-only cache (never synced). Existing stores unchanged.
+    this.version(6).stores({
+      practiceSetup: 'id',
+      installerUsers: 'id',
+      installGrants: 'id, practiceId, expiresAt',
+      installSessions: 'id, siteId, status',
+      capturePhotos: 'id, sessionId, locationId, status, takenAt',
+      detections: 'id, photoId, sessionId, locationId, status',
+      productReferences: 'id, productId, hash',
+      levelSuggestions: 'id, siteId, productId, status, origin',
+      visionUsage: 'id, month, at',
+      demandEstimates: 'key, siteId, productId',
+    })
   }
 }
 

@@ -59,7 +59,7 @@ export function Move() {
           {to ? <button className="small" onClick={() => setTo(undefined)}>Change</button> : null}</div>
       </div>
       <Scanner onScan={onScan} hint={step === 'from' ? 'Scan source shelf QR' : 'Scan products, then destination QR'} />
-      {step === 'from' ? <div className="card"><LocationPicker label="Or pick source" kinds={['shelf', 'cupboard', 'room']} onChange={setFrom} /></div> : null}
+      {step === 'from' ? <div className="card"><LocationPicker label="Or pick source" kinds={['shelf', 'drawer', 'cupboard', 'room']} onChange={setFrom} /></div> : null}
       {from ? (
         <div className="card stack">
           {lines.length ? null : <p className="muted">Scan each item you are moving. Scan a box twice for two.</p>}
@@ -84,7 +84,7 @@ export function Move() {
             {photo ? <span className="muted">Photo attached as evidence</span> : null}
           </div>
           {photo ? <img src={photo.url} alt="Items moved" style={{ maxWidth: 240, borderRadius: 10 }} /> : null}
-          {!to ? <LocationPicker label="Or pick destination" kinds={['shelf', 'cupboard', 'room']} onChange={setTo} /> : null}
+          {!to ? <LocationPicker label="Or pick destination" kinds={['shelf', 'drawer', 'cupboard', 'room']} onChange={setTo} /> : null}
           <input placeholder="Note (optional), e.g. for Thursday's implant list" value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="primary" disabled={!to || !lines.length} onClick={save}>Confirm move</button>
         </div>

@@ -8,7 +8,14 @@ import { descendants } from '../lib/stock'
 import { locationPath, useCan, useToast } from '../components/ui'
 import type { Location } from '../lib/types'
 
-const CHILD: Record<Location['kind'], Location['kind'] | undefined> = { practice: 'site', site: 'room', room: 'cupboard', cupboard: 'shelf', shelf: undefined }
+/** What each kind of place can hold. v4: a cupboard holds shelves or drawers. */
+export const CHILD: Record<Location['kind'], Location['kind'][]> = { practice: ['site'], site: ['room'], room: ['cupboard'], cupboard: ['shelf', 'drawer'], shelf: [], drawer: [] }
+
+/** The code printed on a new place's label: parent code plus a short part, e.g. N-SURG2-C1-D3. */
+export function childCode(parent: Location, kind: Location['kind'], name: string, siblings: number) {
+  const part = kind === 'shelf' ? `SH${siblings + 1}` : kind === 'drawer' ? `D${siblings + 1}` : kind === 'cupboard' ? `C${siblings + 1}` : name.replace(/\W/g, '').slice(0, 5).toUpperCase()
+  return `${parent.code}-${part}`
+}
 
 export function Locations() {
   const canEdit = useCan('edit_locations')
@@ -18,13 +25,11 @@ export function Locations() {
   if (!locations) return null
   const root = locations.find((l) => l.kind === 'practice')!
 
-  async function add(parent: Location) {
-    const kind = CHILD[parent.kind]!
-    const name = prompt(`Name of new ${kind}?`)
+  async function add(parent: Location, kind: Location['kind']) {
+    const siblings = locations!.filter((l) => l.parentId === parent.id && l.kind === kind).length
+    const name = prompt(`Name of new ${kind}?`, kind === 'shelf' || kind === 'drawer' || kind === 'cupboard' ? `${kind[0].toUpperCase()}${kind.slice(1)} ${siblings + 1}` : '')
     if (!name) return
-    const siblings = locations!.filter((l) => l.parentId === parent.id).length
-    const code = `${parent.code}-${kind === 'shelf' ? 'SH' : kind === 'cupboard' ? 'C' : ''}${kind === 'room' || kind === 'site' ? name.replace(/\W/g, '').slice(0, 5).toUpperCase() : siblings + 1}`
-    await upsertLocation({ id: uid(), practiceId: PRACTICE_ID, parentId: parent.id, kind, name, code })
+    await upsertLocation({ id: uid(), practiceId: PRACTICE_ID, parentId: parent.id, kind, name, code: childCode(parent, kind, name, siblings) })
     toast(`Added ${name}`)
   }
 
@@ -34,8 +39,8 @@ export function Locations() {
       <div key={l.id} className={l.kind === 'practice' ? '' : 'tree'}>
         <div className="row" style={{ padding: '6px 0' }}>
           <b style={{ flex: 1 }}>{l.name} <span className="pill">{l.kind}</span> <span className="muted" style={{ fontSize: '0.75rem' }}>{l.code}</span></b>
-          {l.kind !== 'shelf' ? <button className="small noprint" onClick={() => setPrintRoot(l.id)}>Labels</button> : null}
-          {canEdit && CHILD[l.kind] ? <button className="small noprint" onClick={() => add(l)}>+ {CHILD[l.kind]}</button> : null}
+          {CHILD[l.kind].length ? <button className="small noprint" onClick={() => setPrintRoot(l.id)}>Labels</button> : null}
+          {canEdit ? CHILD[l.kind].map((k) => <button key={k} className="small noprint" onClick={() => add(l, k)}>+ {k}</button>) : null}
         </div>
         {l.kind === 'practice' || l.kind === 'site' || l.kind === 'room' ? kids.map((k) => renderNode(k)) : (
           kids.length ? <div className="tree muted" style={{ fontSize: '0.85rem' }}>{kids.map((k) => k.name).join(' · ')}</div> : null
@@ -51,7 +56,7 @@ export function Locations() {
       ) : (
         <>
           <h1>Locations</h1>
-          <p className="muted">Practice › Site › Room › Cupboard › Shelf. Print QR labels and stick them on each shelf edge and cupboard door.</p>
+          <p className="muted">Practice › Site › Room › Cupboard › Shelf or drawer. Print QR labels and stick them on each shelf edge and cupboard door.</p>
           <div className="card">{renderNode(root)}</div>
         </>
       )}
@@ -62,7 +67,7 @@ export function Locations() {
 function Labels({ locations, rootId, onClose }: { locations: Location[]; rootId: string; onClose: () => void }) {
   const [imgs, setImgs] = useState<Record<string, string>>({})
   const ids = descendants(locations, rootId)
-  const targets = locations.filter((l) => ids.has(l.id) && (l.kind === 'shelf' || l.kind === 'cupboard' || l.kind === 'room'))
+  const targets = locations.filter((l) => ids.has(l.id) && (l.kind === 'shelf' || l.kind === 'drawer' || l.kind === 'cupboard' || l.kind === 'room'))
     .sort((a, b) => a.code.localeCompare(b.code))
   useEffect(() => {
     let live = true

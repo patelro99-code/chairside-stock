@@ -61,7 +61,7 @@ export function Implants() {
               {caseRef && !validCaseRef(caseRef.trim().toUpperCase()) ? <span className="pill bad">Not a valid pseudonymised ref</span> : null}</div>
             <div style={{ flex: 1, minWidth: 100 }}><label>Tooth (FDI)</label><input value={tooth} onChange={(e) => setTooth(e.target.value)} placeholder="36" /></div>
           </div>
-          <LocationPicker label="Taken from (deducts stock)" value={from} onChange={setFrom} kinds={['shelf']} />
+          <LocationPicker label="Taken from (deducts stock)" value={from} onChange={setFrom} kinds={['shelf', 'drawer']} />
           <button className="primary" disabled={!item?.batch || !validCaseRef(caseRef.trim().toUpperCase())} onClick={save}>Save record</button>
         </div>
       ) : null}

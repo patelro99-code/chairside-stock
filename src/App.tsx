@@ -31,6 +31,13 @@ import { InvoicesToPay } from './simple/Invoices'
 import { Desk } from './simple/Desk'
 import { TomorrowPage } from './simple/Tomorrow'
 import { OwnerReports } from './simple/Owner'
+import { SetLevels } from './install/SetLevels'
+import { InstallHub, InstallLabels, InstallRoom } from './install/InstallHub'
+import { InstallerApp } from './install/InstallerApp'
+import { CapturePage } from './install/Capture'
+import { ReviewPage } from './install/Review'
+import { InstallReportPage } from './install/Report'
+import { LevelsPage } from './simple/Suggestions'
 import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
@@ -51,6 +58,7 @@ const initials = (name: string) => name.split(' (')[0].split(' ').map((w) => w[0
 function PersonSwitcher({ current }: { current?: { id: string; name: string } }) {
   const users = useLiveQuery(() => db.users.toArray(), [])
   const suppliers = useLiveQuery(() => db.supplierUsers.toArray(), [])
+  const installers = useLiveQuery(() => db.installerUsers.toArray(), [])
   return (
     <label className="avatar" title="Switch person">
       <span aria-hidden="true">{current ? initials(current.name) : '?'}</span>
@@ -61,6 +69,11 @@ function PersonSwitcher({ current }: { current?: { id: string; name: string } })
         {suppliers?.length ? (
           <optgroup label="Supplier demo">
             {suppliers.map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {u.name.split(' (')[1]?.replace(')', '')}</option>)}
+          </optgroup>
+        ) : null}
+        {installers?.length ? (
+          <optgroup label="Install team (demo)">
+            {installers.map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · Installer</option>)}
           </optgroup>
         ) : null}
       </select>
@@ -98,6 +111,9 @@ const MORE: MoreItem[] = [
   { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
   { to: '/owner', icon: 'pound', title: 'Owner reports', sub: 'Stock value, waste, cost per clinician', roles: BOSS },
   { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
+  { to: '/levels', icon: 'low', title: 'Levels the app suggests', sub: 'Accept, change, or undo automatic changes', roles: BOSS },
+  { to: '/install', icon: 'box', title: 'Install', sub: 'Photograph cupboards, opening stock', roles: [...BOSS, 'nurse'] },
+  { to: '/levels/start', icon: 'low', title: 'Set levels', sub: 'Cupboard by cupboard, one item at a time', roles: BOSS },
   { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
   { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
@@ -162,6 +178,7 @@ function ScrollTop() {
 function Shell() {
   const principal = usePrincipal()
   if (principal?.kind === 'supplier') return <SupplierApp user={principal.user} switcher={<PersonSwitcher current={principal.user} />} />
+  if (principal?.kind === 'installer') return <InstallerApp switcher={<PersonSwitcher current={principal.user} />} />
   return <ClinicShell />
 }
 
@@ -180,6 +197,14 @@ function ClinicShell() {
           <Route path="/scan" element={<ScanPage />} />
           <Route path="/tomorrow" element={<TomorrowPage />} />
           <Route path="/owner" element={<OwnerReports />} />
+          <Route path="/levels/start" element={<SetLevels />} />
+          <Route path="/install" element={<InstallHub />} />
+          <Route path="/install/room/:id" element={<InstallRoom />} />
+          <Route path="/install/labels" element={<InstallLabels />} />
+          <Route path="/install/capture/:id" element={<CapturePage />} />
+          <Route path="/install/review/:id" element={<ReviewPage />} />
+          <Route path="/install/report" element={<InstallReportPage />} />
+          <Route path="/levels" element={<LevelsPage />} />
           <Route path="/request" element={<RequestPage />} />
           <Route path="/my-requests" element={<MyRequests />} />
           <Route path="/requests" element={<RequestsQueue />} />

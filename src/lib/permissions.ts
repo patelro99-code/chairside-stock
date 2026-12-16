@@ -8,8 +8,10 @@ export type Action =
   | 'quarantine' | 'recall' | 'record_implant' | 'export_implants'
   | 'record_invoice' | 'approve_invoice' | 'pay_invoice' | 'pay_invoice_high'
   | 'view_audit' | 'manage_users' | 'view_spend' | 'discard_sync'
+  /** v4: answer "How many should you keep here?" the first time an item with no level is scanned at a site. */
+  | 'set_first_level'
 
-const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine']
+const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine', 'set_first_level']
 
 const MATRIX: Record<Role, Action[]> = {
   nurse: FLOOR,

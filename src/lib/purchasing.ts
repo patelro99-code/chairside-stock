@@ -5,8 +5,9 @@ import { db, nowIso, uid } from './db'
 import { assertTransition, PO_FLOW, PO_OPEN, PO_RECEIVABLE } from './machine'
 import { approvalRoute, bestAndFastest, compareOffers, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
 import { accountForSupplier, accountNumberFor, audit, notify, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
-import { deriveLevels, descendants, sitePositions, daysUntil, type Position } from './stock'
+import { deriveLevels, descendants, sitePositions, daysUntil, stockedAt, type Position } from './stock'
 import { emailAdapter } from './integrations'
+import { forecastReorderLines } from './learning'
 import { poEmail, poFileName, poPdf, type PODocContext } from './podoc'
 import { can } from './permissions'
 import type {
@@ -55,15 +56,21 @@ export async function positionsForSite(siteId: string): Promise<Position[]> {
   ])
   const siteIds = descendants(locations, siteId)
   const packQty = new Map(items.map((i) => [i.id, i.packQty]))
+  const levels = deriveLevels(movements)
   return sitePositions({
     siteLocationIds: siteIds,
-    levels: deriveLevels(movements),
+    levels,
     rules,
     batches,
     openLines: openLinesFor(pos, siteId, (id) => packQty.get(id) ?? 1),
     defaults: { min: settings.defaultMin, max: settings.defaultMax },
+    // v4: every product with stock or movements here in the last 90 days is considered; unruled ones are learning.
+    stockedProductIds: stockedAt(siteIds, levels, movements),
+    unruled: 'learning',
   })
 }
+
+export { stockedAt } from './stock'
 
 function totals(lines: OrderLine[], supplier: Supplier) {
   const subtotalPence = lines.reduce((s, l) => s + l.packs * l.unitPricePence, 0)
@@ -120,11 +127,21 @@ export async function evaluateReorder(siteId: string, onlyProductIds?: string[])
     const positions = await positionsForSite(siteId)
     const due = positions.filter((p) => p.toOrder > 0 && (!onlyProductIds || onlyProductIds.includes(p.productId)))
     const res: ReorderResult = { positions, created: [], merged: [], unsourced: [], notes: [] }
-    if (!due.length) return res
+    // v4: learned levels and confident forecasts can also put a line on a draft, with a plain reason. Rules a person
+    // set stay the only trigger for their products, so the original reorder behaviour is unchanged.
+    const needs = due.map((d) => ({ productId: d.productId, units: d.toOrder }))
+    const reasons = new Map<string, string>()
+    for (const f of await forecastReorderLines(siteId, positions, onlyProductIds)) {
+      const hit = needs.find((n) => n.productId === f.productId)
+      if (hit) hit.units = Math.max(hit.units, f.units); else needs.push({ productId: f.productId, units: f.units })
+      reasons.set(f.productId, f.reason)
+    }
+    if (!needs.length) return res
     const [items, suppliers, ticked, preferred, strategy] = await Promise.all([
       db.supplierItems.toArray(), db.suppliers.toArray(), tickedSupplierIds(), preferredSuppliers(), getStrategy(),
     ])
-    const plan = planBasket({ needs: due.map((d) => ({ productId: d.productId, units: d.toOrder })), items, suppliers, ticked, strategy, preferred })
+    const plan = planBasket({ needs, items, suppliers, ticked, strategy, preferred })
+    for (const sp of plan.bySupplier) sp.lines = sp.lines.map((l) => (reasons.has(l.productId) ? { ...l, reason: reasons.get(l.productId) } : l))
     res.unsourced = plan.unsourced
     res.notes = plan.notes
     for (const sp of plan.bySupplier) {
@@ -133,7 +150,7 @@ export async function evaluateReorder(siteId: string, onlyProductIds?: string[])
         const lines = [...draft.lines]
         for (const l of sp.lines) {
           const i = lines.findIndex((x) => x.supplierItemId === l.supplierItemId)
-          if (i >= 0) lines[i] = { ...lines[i], packs: lines[i].packs + l.packs }
+          if (i >= 0) lines[i] = { ...lines[i], packs: lines[i].packs + l.packs, ...(l.reason ? { reason: l.reason } : {}) }
           else lines.push(l)
         }
         const next = await recalc({ ...draft, lines, version: draft.version + 1 })
@@ -146,7 +163,7 @@ export async function evaluateReorder(siteId: string, onlyProductIds?: string[])
           id: uid(), ref: await nextRef(siteId), practiceId: PRACTICE_ID, siteId, supplierId: sp.supplierId, status: 'draft',
           lines: sp.lines, subtotalPence: 0, deliveryPence: 0, vatPence: 0, totalPence: 0, approvalRoute: 'manager', approvalReasons: [],
           createdBy: u.id, createdAt: at, source: 'auto_reorder',
-          history: [{ at, userId: u.id, from: null, to: 'draft', note: 'Raised from reorder levels' }], version: 1,
+          history: [{ at, userId: u.id, from: null, to: 'draft', note: sp.lines.some((l) => l.reason) ? 'Raised from reorder levels and usage' : 'Raised from reorder levels' }], version: 1,
         })
         await write('pos', po)
         await audit(u, 'po_created', 'purchase_order', po.id, `${po.ref}: ${po.lines.length} line(s)`)

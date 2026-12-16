@@ -7,7 +7,7 @@ import { describeOutboxRow, LEDGER_TABLES } from './sync'
 import { DEFAULT_SETTINGS } from './pricing'
 import type {
   AppNotification, AuditEntry, Batch, ImplantRecord, Location, Movement, PracticeSupplierAccount, Product, PurchaseOrder, Settings,
-  StockLevelRule, Supplier, SupplierItem, SupplierUser, User,
+  StockLevelRule, Supplier, SupplierItem, SupplierUser, User, InstallerUser, InstallScope, InstallGrant,
 } from './types'
 
 export const PRACTICE_ID = 'practice-demo'
@@ -32,7 +32,7 @@ export async function requireUser(action?: Action): Promise<User> {
 
 // ---------- principals: practice staff or a supplier portal user ----------
 
-export type Principal = { kind: 'practice'; user: User } | { kind: 'supplier'; user: SupplierUser }
+export type Principal = { kind: 'practice'; user: User } | { kind: 'supplier'; user: SupplierUser } | { kind: 'installer'; user: InstallerUser }
 
 /** Whoever is selected on this device. A supplier id finds no practice user, so every clinic action refuses it. */
 export async function currentPrincipal(): Promise<Principal | undefined> {
@@ -41,7 +41,28 @@ export async function currentPrincipal(): Promise<Principal | undefined> {
   const u = await db.users.get(m.value as string)
   if (u) return { kind: 'practice', user: u }
   const s = await db.supplierUsers.get(m.value as string)
-  return s ? { kind: 'supplier', user: s } : undefined
+  if (s) return { kind: 'supplier', user: s }
+  const i = await db.installerUsers.get(m.value as string)
+  return i ? { kind: 'installer', user: i } : undefined
+}
+
+// ---------- installers (v4): Chairside Stock staff, reaching a practice only through an install grant ----------
+
+/** True when the grant is live now: started, not expired, not revoked. */
+export const grantActive = (g: InstallGrant, now = Date.now()) =>
+  !g.revokedAt && Date.parse(g.startsAt) <= now && now < Date.parse(g.expiresAt)
+
+/**
+ * The installer-side gate. The person on this device must be an installer named on an active, unrevoked grant for
+ * this practice that covers the site and carries the scope. Anything else is the same PermissionError.
+ */
+export async function requireInstaller(scope: InstallScope, siteId: string, now = Date.now()): Promise<{ user: InstallerUser; grant: InstallGrant }> {
+  const p = await currentPrincipal()
+  if (!p || p.kind !== 'installer') throw new PermissionError('Only an installer can do this')
+  const grants = await db.installGrants.where('practiceId').equals(PRACTICE_ID).toArray()
+  const grant = grants.find((g) => g.installerIds.includes(p.user.id) && g.siteIds.includes(siteId) && g.scopes.includes(scope) && grantActive(g, now))
+  if (!grant) throw new PermissionError('Your access to this practice has ended or does not cover this. Ask the practice manager.')
+  return { user: p.user, grant }
 }
 
 export interface SupplierContext { user: SupplierUser; account: PracticeSupplierAccount; po?: PurchaseOrder }
@@ -101,6 +122,9 @@ export const TABLE_NAMES = {
   returns: 'return_requests', creditNotes: 'credit_notes',
   supplierOrgs: 'supplier_orgs', supplierAccounts: 'practice_supplier_accounts', supplierUsers: 'supplier_memberships',
   asns: 'asns', priceProposals: 'price_proposals', notifications: 'notifications', stocktakes: 'stocktake_sessions',
+  practiceSetup: 'practice_setup', installerUsers: 'installer_users', installGrants: 'install_grants', installSessions: 'install_sessions',
+  capturePhotos: 'capture_photos', detections: 'detections', productReferences: 'product_references', levelSuggestions: 'level_suggestions',
+  visionUsage: 'vision_usage',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -126,6 +150,7 @@ export async function audit(user: User | SupplierUser | { id: string }, action: 
     const prevHash = last?.hash ?? GENESIS
     const e: AuditEntry = { id: uid(), practiceId: PRACTICE_ID, userId: user.id, action, entity, entityId, detail, at: nowIso(), seq, prevHash }
     if ('supplierOrgId' in user) e.actorKind = 'supplier'
+    else if ((user as { id: string }).id.startsWith('inst-')) e.actorKind = 'installer'
     e.hash = auditDigest(prevHash, e)
     await write('audit', e)
     return e
@@ -149,12 +174,24 @@ export async function saveSettings(patch: Partial<Settings>) {
 
 // ---------- stock movements ----------
 
+async function siteIdOf(locationId: string): Promise<string> {
+  const byId = new Map((await db.locations.toArray()).map((l) => [l.id, l]))
+  let cur = byId.get(locationId)
+  while (cur && cur.kind !== 'site') cur = cur.parentId ? byId.get(cur.parentId) : undefined
+  return cur?.id ?? ''
+}
+
 export interface CountLine { productId: string; batchId?: string; qty: number }
 
-/** Save a stock-take for one shelf: one 'count' movement per line, grouped. */
-export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number) {
-  const u = await requireUser('stocktake')
-  const groupId = uid()
+/**
+ * Save a stock-take for one shelf: one 'count' movement per line, grouped.
+ * v4: opts.groupId groups the counts of a whole install (the install session id). An installer may save counts only
+ * with an active grant that has the opening_counts scope for the location's site.
+ */
+export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number, opts: { groupId?: string } = {}) {
+  const who = await currentPrincipal()
+  const u: { id: string } = who?.kind === 'installer' ? (await requireInstaller('opening_counts', await siteIdOf(locationId))).user : await requireUser('stocktake')
+  const groupId = opts.groupId ?? uid()
   const at = nowIso()
   return tx(async () => {
     for (const l of lines) {
@@ -245,7 +282,9 @@ export function validCaseRef(ref: string): boolean {
 export async function recordImplant(r: Omit<ImplantRecord, 'id' | 'practiceId' | 'clinicianId' | 'placedAt'>, useFromLocationId?: string) {
   const u = await requireUser('record_implant')
   if (!validCaseRef(r.caseRef)) throw new Error('Use a pseudonymised case reference (letters, numbers, dashes), not a name or NHS number')
-  const batch = await db.batches.get(r.batchId)
+  const batch = r.batchId ? await db.batches.get(r.batchId) : undefined
+  // v4 (A3): an implant needs a lot from its barcode or label. A picture alone never records one.
+  if (!batch || batch.productId !== r.productId) throw new Error("Scan the implant's barcode so its lot is recorded")
   if (batch?.recalled) throw new Error(`This batch is recalled (${batch.recallRef ?? 'safety notice'}) and must not be used`)
   if (batch?.quarantined) throw new Error('This batch is quarantined and must not be used')
   const rec: ImplantRecord = { ...r, id: uid(), practiceId: PRACTICE_ID, clinicianId: u.id, placedAt: nowIso() }
@@ -281,7 +320,10 @@ export async function upsertLocation(l: Location) {
   const u = await requireUser('edit_locations'); await write('locations', l); await audit(u, 'upsert', 'location', l.id, l.name)
 }
 export async function upsertRule(r: StockLevelRule) {
-  const u = await requireUser('edit_levels'); await write('rules', r); await audit(u, 'upsert', 'rule', r.id, `min ${r.min} max ${r.max}`)
+  const u = await requireUser('edit_levels')
+  // v4: every rule records who set it. A person editing a level makes it the practice's own.
+  const row: StockLevelRule = { ...r, source: r.source ?? 'practice', setBy: u.id, setAt: nowIso() }
+  await write('rules', row); await audit(u, 'upsert', 'rule', r.id, `min ${r.min} max ${r.max} (${row.source})`)
 }
 
 /** Tomorrow's list: someone without ordering rights flags a shortfall for the practice manager. */

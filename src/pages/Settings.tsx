@@ -11,6 +11,7 @@ import { SyncCard } from '../components/SyncCard'
 import { supabase } from '../lib/supabase'
 import { ROLE_LABEL } from '../lib/permissions'
 import { useCan, useToast, useUser } from '../components/ui'
+import { SetupSettings } from '../simple/SetupSettings'
 
 export function Audit() {
   const allowed = useCan('view_audit')
@@ -114,6 +115,7 @@ export function Settings() {
         </div>
       </div>
       <WorkflowSettings />
+      <SetupSettings />
       <div className="card stack">
         <b>Demo users</b>
         <p className="muted">Switch role from the bar at the top to see what each role can do. Signed in as {user?.name} ({user ? ROLE_LABEL[user.role] : ''}).</p>
