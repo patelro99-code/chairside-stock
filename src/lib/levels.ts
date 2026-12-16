@@ -172,3 +172,9 @@ export function cupboardsInOrder(locations: Location[], siteId: string): { room:
   const rooms = locations.filter((l) => l.parentId === siteId && l.kind === 'room').sort((a, b) => a.name.localeCompare(b.name))
   return rooms.flatMap((room) => locations.filter((l) => l.parentId === room.id && l.kind === 'cupboard').sort((a, b) => a.name.localeCompare(b.name)).map((cupboard) => ({ room, cupboard })))
 }
+
+/** The site's cupboards in walking order. Anyone who may set levels there (manager, or installer with the levels scope). */
+export async function siteCupboards(siteId: string) {
+  await requireInstallActor('levels', siteId)
+  return cupboardsInOrder(await db.locations.toArray(), siteId)
+}
