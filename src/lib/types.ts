@@ -136,7 +136,7 @@ export interface Movement {
 
 export type POStatus =
   | 'draft' | 'pending_approval' | 'approved' | 'rejected'
-  | 'sending' | 'send_failed' | 'sent' | 'acknowledged' | 'dispatched'
+  | 'sending' | 'send_failed' | 'sent' | 'acknowledged' | 'changes_proposed' | 'dispatched'
   | 'part_received' | 'received' | 'closed' | 'cancelled'
 
 export interface OrderLine {
@@ -149,6 +149,8 @@ export interface OrderLine {
   vatRate?: number
   /** Product units received so far against this line (packs x packQty when complete). */
   receivedUnits?: number
+  /** The supplier back-ordered this line; expected by this date. */
+  backorderedUntil?: string
 }
 
 /** One PO per supplier per site. */
@@ -250,6 +252,8 @@ export interface Invoice {
   dueAt: string
   status: InvoiceStatus
   matchNotes: string[]
+  /** Line detail when the supplier sent it (portal invoices). Matched line by line. */
+  lines?: InvoiceLine[]
   approvedBy?: string
   approvedAt?: string
   createdBy: string
@@ -307,6 +311,8 @@ export interface CreditNote {
   createdAt: string
   version: number
 }
+
+export interface InvoiceLine { supplierItemId?: string; sku: string; packs: number; unitPricePence: number }
 
 export interface Payment {
   id: string

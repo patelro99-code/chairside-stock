@@ -51,7 +51,7 @@ export function POTrack({ status }: { status: POStatus }) {
   const off = status === 'cancelled' || status === 'rejected'
   return (
     <ol className={`track${off ? ' off' : ''}`} aria-label="Order progress">
-      {PO_TRACK.map((s) => <li key={s.key} className={!off && s.reached(status) ? 'done' : ''}>{s.label}</li>)}
+      {PO_TRACK.filter((s) => !s.only || s.only(status)).map((s) => <li key={s.key} className={!off && s.reached(status) ? 'done' : ''}>{s.label}</li>)}
     </ol>
   )
 }

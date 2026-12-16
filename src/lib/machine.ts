@@ -25,8 +25,11 @@ export const PO_FLOW: Graph<POStatus> = {
   approved: ['sending', 'cancelled'],
   sending: ['sent', 'send_failed'],
   send_failed: ['sending', 'cancelled'],
-  sent: ['acknowledged', 'dispatched', 'part_received', 'received', 'cancelled'],
-  acknowledged: ['dispatched', 'part_received', 'received', 'cancelled'],
+  sent: ['acknowledged', 'changes_proposed', 'dispatched', 'part_received', 'received', 'cancelled'],
+  acknowledged: ['changes_proposed', 'dispatched', 'part_received', 'received', 'cancelled'],
+  // The supplier proposed a swap, back-order, quantity, price or cancelled line. The practice decides; there is no
+  // 'asn_sent': an advance ship notice IS the dispatch.
+  changes_proposed: ['acknowledged', 'cancelled'],
   dispatched: ['part_received', 'received'],
   part_received: ['part_received', 'received', 'closed'], // 'closed' = accept the shortfall
   received: ['closed'],
@@ -70,7 +73,7 @@ export function assertTransition<S extends string>(graph: Graph<S>, from: S, to:
 
 /** POs whose stock is on its way: counted as "on order" so the same item is never ordered twice. */
 export const PO_OPEN: readonly POStatus[] = [
-  'draft', 'pending_approval', 'approved', 'sending', 'send_failed', 'sent', 'acknowledged', 'dispatched', 'part_received',
+  'draft', 'pending_approval', 'approved', 'sending', 'send_failed', 'sent', 'acknowledged', 'changes_proposed', 'dispatched', 'part_received',
 ]
 
 /** POs that can be received against at goods-in. */
@@ -78,12 +81,13 @@ export const PO_RECEIVABLE: readonly POStatus[] = ['sent', 'acknowledged', 'disp
 
 export const REQUEST_OPEN: readonly RequestStatus[] = ['requested', 'checking_room', 'to_cupboard', 'out_of_stock']
 
-export const label = (s: string) => s.replace(/_/g, ' ')
+const PLAIN_LABEL: Record<string, string> = { changes_proposed: 'waiting for you', part_received: 'part delivered', received: 'delivered' }
+export const label = (s: string) => PLAIN_LABEL[s] ?? s.replace(/_/g, ' ')
 
 /** Human label and pill colour for PO status. */
 export const PO_TONE: Record<POStatus, 'ok' | 'warn' | 'bad' | 'info' | ''> = {
   draft: '', pending_approval: 'warn', approved: 'info', rejected: 'bad', sending: 'info', send_failed: 'bad',
-  sent: 'info', acknowledged: 'info', dispatched: 'info', part_received: 'warn', received: 'ok', closed: 'ok', cancelled: '',
+  sent: 'info', acknowledged: 'info', changes_proposed: 'warn', dispatched: 'info', part_received: 'warn', received: 'ok', closed: 'ok', cancelled: '',
 }
 
 export const INVOICE_TONE: Record<InvoiceStatus, 'ok' | 'warn' | 'bad' | 'info' | ''> = {
@@ -91,11 +95,13 @@ export const INVOICE_TONE: Record<InvoiceStatus, 'ok' | 'warn' | 'bad' | 'info' 
 }
 
 /** The PO tracking strip shown on every PO: Draft → Sent → Acknowledged → Dispatched → Received. */
-export const PO_TRACK: { key: string; label: string; reached: (s: POStatus) => boolean }[] = [
+export const PO_TRACK: { key: string; label: string; reached: (s: POStatus) => boolean; only?: (s: POStatus) => boolean }[] = [
   { key: 'draft', label: 'Draft', reached: () => true },
   { key: 'approved', label: 'Approved', reached: (s) => !['draft', 'pending_approval', 'rejected', 'cancelled'].includes(s) },
   { key: 'sent', label: 'Sent', reached: (s) => ['sent', 'acknowledged', 'dispatched', 'part_received', 'received', 'closed'].includes(s) },
-  { key: 'acknowledged', label: 'Acknowledged', reached: (s) => ['acknowledged', 'dispatched', 'part_received', 'received', 'closed'].includes(s) },
+  { key: 'acknowledged', label: 'Acknowledged', reached: (s) => ['acknowledged', 'changes_proposed', 'dispatched', 'part_received', 'received', 'closed'].includes(s) },
+  // Shown only while the supplier's proposed changes are waiting for the practice.
+  { key: 'changes', label: 'Waiting for you', reached: (s) => s === 'changes_proposed', only: (s) => s === 'changes_proposed' },
   { key: 'dispatched', label: 'Dispatched', reached: (s) => ['dispatched', 'part_received', 'received', 'closed'].includes(s) },
   { key: 'received', label: 'Received', reached: (s) => ['received', 'closed'].includes(s) },
 ]

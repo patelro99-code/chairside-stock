@@ -2,7 +2,7 @@
 // delivery charges shared out, minimum order values respected, out-of-stock and lead times weighed.
 // Pure functions: no database access, so they are tested directly.
 
-import type { OrderLine, PurchaseOrder, Settings, Supplier, SupplierItem } from './types'
+import type { InvoiceLine, OrderLine, PurchaseOrder, Settings, Supplier, SupplierItem } from './types'
 
 export const DEFAULT_VAT = 0.2
 
@@ -229,8 +229,20 @@ export function matchInvoice(
   items: Map<string, SupplierItem>,
   invoice: { netPence: number; vatPence: number; totalPence: number },
   tolerancePence: number,
+  /** Optional invoice lines (portal invoices): each is matched against the order line and what arrived. */
+  lines?: InvoiceLine[],
 ): MatchResult {
   const notes: string[] = []
+  if (lines?.length) {
+    for (const il of lines) {
+      const i = po.lines.findIndex((l) => (il.supplierItemId && l.supplierItemId === il.supplierItemId) || items.get(l.supplierItemId)?.sku === il.sku)
+      if (i < 0) { notes.push(`Line ${il.sku} is not on the order`); continue }
+      const l = po.lines[i]
+      const received = Math.floor((l.receivedUnits ?? 0) / (items.get(l.supplierItemId)?.packQty ?? 1))
+      if (il.packs > received) notes.push(`Line ${il.sku}: billed ${il.packs} pack(s), ${received} arrived`)
+      if (Math.abs(il.unitPricePence - l.unitPricePence) * il.packs > tolerancePence) notes.push(`Line ${il.sku}: price £${(il.unitPricePence / 100).toFixed(2)} differs from the order's £${(l.unitPricePence / 100).toFixed(2)}`)
+    }
+  }
   let expectedNet = po.deliveryPence
   let expectedVat = vatOf(po.deliveryPence)
   for (const l of po.lines) {

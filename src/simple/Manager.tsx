@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { approvePO, cancelPO, evaluateReorder, positionsForSite, rejectPO, sendPO, submitPO } from '../lib/purchasing'
+import { approvePO, cancelPO, evaluateReorder, positionsForSite, rejectPO, sendPO, shortName, submitPO } from '../lib/purchasing'
 import { approveInvoice, disputeInvoice } from '../lib/finance'
 import { PO_OPEN } from '../lib/machine'
 import { cue } from '../lib/feedback'
@@ -33,7 +33,8 @@ function OrderCard({ s, onDone }: { s: Suggestion; onDone: (text: string) => voi
       if (cur.status === 'pending_approval') cur = await approvePO(cur.id, cur.version)
       if (supplier.orderEmail) {
         const r = await sendPO(cur.id)
-        if (r.ok) onDone(`Sent to ${supplier.name}. Arrives ${arrivalDay(lead)}.`)
+        if (r.ok && r.channel === 'portal') onDone(`Sent to ${shortName(supplier.name)}'s portal. They confirm a delivery date there.`)
+        else if (r.ok) onDone(`Sent to ${supplier.name}. Arrives ${arrivalDay(lead)}.`)
         else { onDone('Approved'); toast(`The email to ${supplier.name} didn't go. Try again from the order.`) }
       } else onDone(`${supplier.name} takes orders on their website. Open the order for the list.`)
       cue('ok')

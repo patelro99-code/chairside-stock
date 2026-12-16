@@ -78,25 +78,33 @@ export async function amountOwed(invoiceId: string) {
 async function runMatch(inv: Invoice, po: PurchaseOrder) {
   const items = new Map((await db.supplierItems.toArray()).map((i) => [i.id, i]))
   const s = await getSettings()
-  return matchInvoice(po, items, inv, s.matchTolerancePence)
+  return matchInvoice(po, items, inv, s.matchTolerancePence, inv.lines)
 }
 
-export async function recordInvoice(poId: string, input: { number: string; netPence: number; vatPence: number; issuedAt: string; dueAt: string }) {
+export interface InvoiceInput { number: string; netPence: number; vatPence: number; issuedAt: string; dueAt: string; lines?: Invoice['lines'] }
+
+/** Shared by recordInvoice() (clinic) and submitInvoice() (supplier portal): the same rules either way. Call inside tx. */
+export async function addInvoice(by: { id: string }, poId: string, input: InvoiceInput): Promise<{ inv: Invoice; po: PurchaseOrder }> {
+  const po = await db.pos.get(poId)
+  if (!po) throw new Error('Purchase order not found')
+  if (!input.number.trim()) throw new Error('Enter the invoice number')
+  const dup = (await db.invoices.toArray()).find((i) => i.supplierId === po.supplierId && i.number.trim().toLowerCase() === input.number.trim().toLowerCase())
+  if (dup) throw new Error(`Invoice ${input.number} from this supplier is already recorded`)
+  let inv: Invoice = {
+    id: uid(), poId, supplierId: po.supplierId, number: input.number.trim(), netPence: input.netPence, vatPence: input.vatPence,
+    totalPence: input.netPence + input.vatPence, issuedAt: input.issuedAt, dueAt: input.dueAt, status: 'received', matchNotes: [],
+    createdBy: by.id, createdAt: nowIso(), version: 1, ...(input.lines?.length ? { lines: input.lines } : {}),
+  }
+  const m = await runMatch(inv, po)
+  inv = { ...step(inv, m.ok ? 'matched' : 'mismatch'), matchNotes: m.notes }
+  await write('invoices', inv)
+  return { inv, po }
+}
+
+export async function recordInvoice(poId: string, input: InvoiceInput) {
   const u = await requireUser('record_invoice')
   return tx(async () => {
-    const po = await db.pos.get(poId)
-    if (!po) throw new Error('Purchase order not found')
-    if (!input.number.trim()) throw new Error('Enter the invoice number')
-    const dup = (await db.invoices.toArray()).find((i) => i.supplierId === po.supplierId && i.number.trim().toLowerCase() === input.number.trim().toLowerCase())
-    if (dup) throw new Error(`Invoice ${input.number} from this supplier is already recorded`)
-    let inv: Invoice = {
-      id: uid(), poId, supplierId: po.supplierId, number: input.number.trim(), netPence: input.netPence, vatPence: input.vatPence,
-      totalPence: input.netPence + input.vatPence, issuedAt: input.issuedAt, dueAt: input.dueAt, status: 'received', matchNotes: [],
-      createdBy: u.id, createdAt: nowIso(), version: 1,
-    }
-    const m = await runMatch(inv, po)
-    inv = { ...step(inv, m.ok ? 'matched' : 'mismatch'), matchNotes: m.notes }
-    await write('invoices', inv)
+    const { inv, po } = await addInvoice(u, poId, input)
     await audit(u, 'invoice_recorded', 'invoice', inv.id, `${inv.number} for ${po.ref}: ${inv.status}`)
     return inv
   })

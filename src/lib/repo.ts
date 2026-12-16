@@ -288,6 +288,7 @@ export async function reportShortfall(siteId: string, date: string, summary: str
   const u = await requireUser()
   return tx(async () => {
     await audit(u, 'shortfall_reported', 'appointment_day', `${siteId}:${date}`, summary)
+    await notify({ audience: 'role:manager', kind: 'shortfall', text: summary, action: true })
   })
 }
 
