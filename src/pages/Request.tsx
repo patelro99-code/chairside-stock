@@ -15,7 +15,10 @@ import { ActionBar, Chip, ChipRow, DISCIPLINE_LABEL, EmptyState, ProductPic, Sta
 import { cue, haptic } from '../lib/feedback'
 import { usageModeOf } from '../lib/kits'
 import { CHIP_ORDER, addToBasket, basketLabel, productDisciplines, requestTrack, type BasketLine, type DisciplineChip } from '../lib/feeds'
-import type { Product, User } from '../lib/types'
+import type { Product, Substitution, User } from '../lib/types'
+import { alwaysExact, searchProducts } from '../lib/catalogue'
+import { VariantPicker, type PickedVariant } from '../ui/VariantPicker'
+import { displayName } from '../ui/catalogue'
 
 const ROOM_KEY = 'cs.room'
 
@@ -40,6 +43,10 @@ export function RequestPage() {
   const [chip, setChip] = useState<DisciplineChip>()
   const [basket, setBasket] = useState<BasketLine[]>([])
   const [busy, setBusy] = useState(false)
+  // v6: which product of a generic item, and whether any equivalent will do (per basket line)
+  const [picker, setPicker] = useState<{ genericId: string; productId: string }>()
+  const [policy, setPolicy] = useState<Record<string, { genericId: string; substitution: Substitution }>>({})
+  const items = useLiveQuery(() => db.supplierItems.toArray(), [])
   const rooms = (locations ?? []).filter((l) => l.kind === 'room' && !l.store)
   const siteName = (id: string) => locations?.find((l) => l.id === locations.find((x) => x.id === id)?.parentId)?.name ?? ''
 
@@ -49,8 +56,14 @@ export function RequestPage() {
   const matches = useMemo(() => {
     const s = q.trim().toLowerCase()
     if (s.length < 2) return []
-    return (products ?? []).filter((p) => `${p.name} ${p.brand ?? ''}`.toLowerCase().includes(s)).slice(0, 6)
-  }, [q, products])
+    // v6: brand, product line, REF, GTIN, a supplier's code or plain words
+    return searchProducts(s, (products ?? []).filter((p) => !p.mergedInto), items ?? []).slice(0, 6)
+  }, [q, products, items])
+  const siblings = useMemo(() => {
+    const n = new Map<string, number>()
+    for (const p of products ?? []) if (p.genericId && !p.mergedInto) n.set(p.genericId, (n.get(p.genericId) ?? 0) + 1)
+    return n
+  }, [products])
   const browse = useMemo(() => {
     if (!chip) return []
     return (products ?? []).filter((p) => disciplines.get(p.id)?.includes(chip) && usageModeOf(p) !== 'instrument').slice(0, 12)
@@ -58,21 +71,31 @@ export function RequestPage() {
   const qtyOf = (id: string) => basket.find((b) => b.productId === id)?.qty ?? 0
 
   function add(p: Product) {
+    // v6: a product with brothers and sisters (other brands or shades of the same need) asks "Which one?" first
+    // Implants, components, biomaterials and medicines are always exactly the one tapped (C8): no sheet for them.
+    if (p.genericId && !alwaysExact(p.category) && (siblings.get(p.genericId) ?? 0) > 1 && !qtyOf(p.id)) { setPicker({ genericId: p.genericId, productId: p.id }); return }
     haptic('tap')
     setBasket((b) => addToBasket(b, p.id))
     setQ(''); setScan(false)
+  }
+
+  function picked(v: PickedVariant) {
+    haptic('tap')
+    setBasket((b) => addToBasket(b, v.productId))
+    setPolicy((m) => ({ ...m, [v.productId]: { genericId: v.genericId, substitution: v.substitution } }))
+    setPicker(undefined); setQ(''); setScan(false)
   }
 
   async function send() {
     if (!roomId) { toast('Choose your surgery first'); cue('warn'); return }
     setBusy(true)
     try {
-      for (const line of basket) await createRequest({ roomId, productId: line.productId, qty: line.qty, urgent })
+      for (const line of basket) await createRequest({ roomId, productId: line.productId, qty: line.qty, urgent, ...(policy[line.productId] ?? {}) })
       cue('ok')
       const names = basket.map((l) => `${byId.get(l.productId)?.name ?? ''}${l.qty > 1 ? ` ×${l.qty}` : ''}`)
       setSent(names.join(', '))
       setTimeout(() => setSent(undefined), 2600)
-      setBasket([]); setUrgent(false)
+      setBasket([]); setUrgent(false); setPolicy({})
     } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
   }
 
@@ -108,14 +131,14 @@ export function RequestPage() {
 
       <div className="search-box">
         <Icon name="search" size={24} />
-        <input placeholder="Search, e.g. bur, articaine" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search items" />
+        <input placeholder="Search, e.g. bur, Venus Diamond, REF" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search items" />
       </div>
       {matches.length ? (
         <div className="s-list">
           {matches.map((p) => (
             <button key={p.id} className="pick-row" onClick={() => add(p)}>
               <ProductPic name={p.name} image={p.image} size={48} />
-              <span><b>{p.name}</b><small>{p.unit}</small></span><Icon name="plus" />
+              <span><b>{displayName(p)}</b><small>{[p.brand, p.unit].filter(Boolean).join(' · ')}</small></span><Icon name="plus" />
             </button>
           ))}
         </div>
@@ -148,6 +171,7 @@ export function RequestPage() {
       ) : null}
       <button className="xl block" onClick={() => setScan((s) => !s)}><Icon name="scan" /> {scan ? 'Close camera' : 'Scan the box instead'}</button>
       <Link to="/my-requests" className="link-btn">See my requests</Link>
+      <VariantPicker open={!!picker} genericId={picker?.genericId} startProductId={picker?.productId} userId={user?.id} onClose={() => setPicker(undefined)} onPick={picked} />
 
       {basket.length ? (
         <ActionBar
@@ -164,7 +188,7 @@ export function RequestPage() {
               <div className="basket-items">
                 {basket.map((l) => (
                   <span key={l.productId} className="basket-item">
-                    {byId.get(l.productId)?.name}{l.qty > 1 ? ` ×${l.qty}` : ''}
+                    {byId.get(l.productId)?.name}{l.qty > 1 ? ` ×${l.qty}` : ''}{policy[l.productId]?.substitution === 'any_equivalent' ? ' (or equivalent)' : ''}
                     <button type="button" aria-label={`Remove one ${byId.get(l.productId)?.name}`} onClick={() => setBasket((b) => addToBasket(b, l.productId, -1))}>−</button>
                   </span>
                 ))}
@@ -223,7 +247,7 @@ export function RequestTrackList({ openOnly, limit }: { openOnly?: boolean; limi
               <div key={r.id} className={`v-card track-card tone-${t.tone}`}>
                 <div className="v-card-head">
                   <ProductPic name={p?.name ?? ''} image={p?.image} size={48} />
-                  <span className="v-card-text"><b>{p?.name}{r.qty > 1 ? ` ×${r.qty}` : ''}</b><small>{timeAgo(r.fulfilledAt ?? r.requestedAt)}{r.urgent ? ' · patient in the chair' : ''}</small></span>
+                  <span className="v-card-text"><b>{p?.name}{r.qty > 1 ? ` ×${r.qty}` : ''}</b><small>{timeAgo(r.fulfilledAt ?? r.requestedAt)}{r.urgent ? ' · patient in the chair' : ''}{r.fulfilledProductId ? ` · ${data.products.get(r.fulfilledProductId)?.name ?? 'an equivalent'} came instead` : ''}</small></span>
                   {r.status === 'requested' ? <button className="small" onClick={() => cancelRequest(r.id, 'No longer needed')}>Cancel</button> : null}
                 </div>
                 <StatusTracker steps={t.steps} headline={t.headline} tone={t.tone} label={`${p?.name} status`} />

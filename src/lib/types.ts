@@ -1146,7 +1146,8 @@ export interface ImageLicence {
   evidence: { note: string; fileBlobId?: string }
   attributionText: string
   expiresAt?: string
-  status: 'active' | 'withdrawn' | 'expired' | 'waiting_for_rohit'
+  /** v6: 'offered' = a supplier offered it through the portal; it becomes active when an owner approves its source. */
+  status: 'active' | 'withdrawn' | 'expired' | 'waiting_for_rohit' | 'offered'
   addedBy: string
   addedAt: string
 }

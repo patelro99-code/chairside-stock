@@ -36,6 +36,11 @@ export async function approveDataSource(id: string) {
     if (!s.permission.trim() || !s.permittedUses.length) throw new Error('Record how permission was given and what it allows first')
     const next: DataSource = { ...s, status: 'approved', approvedBy: u.id, approvedAt: nowIso() }
     await write('dataSources', next)
+    // an image licence offered with this source starts to count now (C5)
+    if (s.imageLicenceId) {
+      const lic = await db.imageLicences.get(s.imageLicenceId)
+      if (lic && lic.status === 'offered') await write('imageLicences', { ...lic, status: 'active' })
+    }
     await audit(u, 'source_approved', 'data_source', id, s.name)
     return next
   })

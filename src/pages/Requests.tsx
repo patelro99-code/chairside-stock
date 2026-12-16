@@ -20,6 +20,8 @@ import { locationPath, useCan, useToast, useUser } from '../components/ui'
 import { NurseChips, timeAgo, useSite, useTick } from '../components/workflow'
 import { BigTick, Empty, Icon, Problem, Title, firstName, plainIssue } from '../simple/kit'
 import type { Batch, ChairsideRequest, Location, Product, User } from '../lib/types'
+import { equivalentOptions, type EquivalentOption } from '../lib/requests'
+import { displayName, Pic, usePictures } from '../ui/catalogue'
 
 const shortPath = (locations: Location[], id: string) => locationPath(locations, id).split(' › ').slice(1).join(' › ')
 
@@ -118,8 +120,8 @@ export function RequestFlow() {
   const req = useLiveQuery(() => db.requests.get(id), [id])
   const ctx = useLiveQuery(async () => {
     if (!req) return undefined
-    const [product, locations, requester] = await Promise.all([db.products.get(req.productId), db.locations.toArray(), db.users.get(req.requestedBy)])
-    return { product, locations, requester }
+    const [product, locations, requester, all] = await Promise.all([db.products.get(req.productId), db.locations.toArray(), db.users.get(req.requestedBy), db.products.toArray()])
+    return { product, locations, requester, byId: new Map(all.map((p) => [p.id, p])) }
   }, [req?.id, req?.productId])
   const [roomAvail, setRoomAvail] = useState<Availability>()
   const [cup, setCup] = useState<Availability & { storeIds: Set<string> }>()
@@ -127,11 +129,15 @@ export function RequestFlow() {
   const [done, setDone] = useState<FulfilResult>()
   const [busy, setBusy] = useState(false)
   const [help, setHelp] = useState(false)
+  // v6: what the dentist allows instead (C8), with where each one is
+  const [equiv, setEquiv] = useState<EquivalentOption[]>()
+  const picture = usePictures()
 
   useEffect(() => {
     if (!req) return
     if (req.status === 'checking_room') availability(req.roomId, req.productId).then(setRoomAvail)
     if (req.status === 'to_cupboard') cupboardOptions(req).then(setCup)
+    if (req.status === 'to_cupboard' && req.substitution && req.substitution !== 'exact') equivalentOptions(req).then(setEquiv)
   }, [req?.status, req?.version])
 
   if (!req || !ctx) return null
@@ -156,10 +162,13 @@ export function RequestFlow() {
   async function onScan(code: string) {
     const r = await resolveScan(code)
     if (r.kind !== 'product') { cue('error'); toast(r.kind === 'location' ? 'That is a shelf label. Scan the box.' : 'We don\'t know that barcode. Try the other code on the box.'); return }
-    const spot = cup?.spots.find((s) => s.batch && s.batch.id === r.batch?.id) ?? cup?.spots[0]
+    // v6: an equivalent the dentist allowed counts as the requested item; its own shelves are the alternatives
+    const eq = equiv?.find((o) => o.productId === r.product.id)
+    const pool = eq && r.product.id !== req!.productId ? eq.cupboard : cup
+    const spot = pool?.spots.find((s) => s.batch && s.batch.id === r.batch?.id) ?? pool?.spots[0]
     const issues = pickChecks({
-      expectedProductId: req!.productId, productId: r.product.id, batch: r.batch, trackBatch: !!r.product.trackBatch,
-      alternatives: (cup?.spots ?? []).map((s) => s.batch).filter((b): b is Batch => !!b),
+      expectedProductId: eq ? r.product.id : req!.productId, productId: r.product.id, batch: r.batch, trackBatch: !!r.product.trackBatch,
+      alternatives: (pool?.spots ?? []).map((s) => s.batch).filter((b): b is Batch => !!b),
     })
     setPicked({ locationId: spot?.locationId ?? req!.roomId, productId: r.product.id, batchId: r.batch?.id, batch: r.batch, issues })
     cue(issues.some((i) => i.level === 'block') ? 'error' : issues.length ? 'warn' : 'ok')
@@ -172,7 +181,8 @@ export function RequestFlow() {
     return (
       <div className="screen done-screen">
         <BigTick />
-        <h1 className="done-title">{product?.name}{done.request.qty > 1 ? ` ×${done.request.qty}` : ''}</h1>
+        <h1 className="done-title">{ctx.byId.get(done.request.fulfilledProductId ?? done.request.productId)?.name ?? product?.name}{done.request.qty > 1 ? ` ×${done.request.qty}` : ''}</h1>
+        {done.request.fulfilledProductId ? <p className="s-note">Allowed equivalent for {product ? displayName(product) : 'the requested item'}. The dentist sees which one came.</p> : null}
         <p className="done-sub">Taken from {where(done.request.fromLocationId!)} by {firstName(user?.name)}.</p>
         {ordered ? <p className="s-note"><Icon name="cart" size={22} /> We're running low, so more has been added to the next order.</p>
           : onOrder ? <p className="s-note"><Icon name="truck" size={22} /> More is already on its way.</p> : null}
@@ -215,8 +225,8 @@ export function RequestFlow() {
           {picked && !picked.issues.length ? (
             <div className="s-card center">
               <BigTick />
-              <h2 className="done-title">{product?.name}</h2>
-              <p className="done-sub">Good to use.</p>
+              <h2 className="done-title">{ctx.byId.get(picked.productId)?.name ?? product?.name}</h2>
+              <p className="done-sub">{picked.productId !== req.productId ? 'An equivalent the dentist allows. Good to use.' : 'Good to use.'}</p>
               <button className="xl primary block" disabled={busy} onClick={() => run(() => fulfilFromCupboard(req.id, picked, req.version))}>Done</button>
               <button className="link-btn" onClick={() => setPicked(undefined)}>Scan again</button>
             </div>
@@ -238,7 +248,27 @@ export function RequestFlow() {
             </div>
           ) : (
             <>
-              {cup?.spots[0] ? <p className="s-lead">Go to <b>{where(cup.spots[0].locationId)}</b> and scan the box.</p>
+              {equiv && equiv.length > 1 ? (
+                <div className="stack" data-testid="equivalents">
+                  <p className="s-lead">{firstName(ctx.requester?.name)} is happy with {req.substitution === 'any_equivalent' ? 'any equivalent' : 'any of these'}:</p>
+                  {equiv.map((o) => {
+                    const p = ctx.byId.get(o.productId)
+                    if (!p) return null
+                    const s0 = o.cupboard.spots[0]
+                    return (
+                      <div key={o.productId} className={`v-card${o.cupboard.total ? '' : ' tone-wait'}`}>
+                        <div className="v-card-head">
+                          <Pic product={p} picture={picture(p)} size={56} />
+                          <span className="v-card-text"><b>{displayName(p)}{o.productId === req.productId ? ' (asked for)' : ''}</b>
+                            <small>{s0 ? `${where(s0.locationId)} · ${o.cupboard.total} there` : 'None on this site'}</small></span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                  <p className="s-note">Scan whichever you take.</p>
+                </div>
+              ) : null}
+              {equiv && equiv.length > 1 ? null : cup?.spots[0] ? <p className="s-lead">Go to <b>{where(cup.spots[0].locationId)}</b> and scan the box.</p>
                 : cup ? <Problem title="We think there are none left on this site.">Check anyway. If there really are none, tap "Can't find it".</Problem> : null}
               <Scanner autoStart compact hint={`Scan the ${product?.name ?? 'box'}`} paused={busy} onScan={onScan} />
             </>

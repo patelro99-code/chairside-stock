@@ -161,7 +161,7 @@ function Matrix({ siteId }: { siteId: string }) {
                     <button className="cell-btn" disabled={!canDraft || !o.inStock} title={`${o.packs} pack(s) of ${o.item.packQty} · ${formatGBP(o.netPence)} ex VAT · ${o.leadTimeDays}d${o.overageUnits ? ` · ${o.overageUnits} extra unit(s) from pack size` : ''}`}
                       onClick={async () => { try { await setDraftLine(siteId, o.item.id, o.packs); cue('ok'); toast(`${r.p.name}: ${o.packs} pack(s) on the ${s.name} draft`) } catch (e) { cue('error'); toast((e as Error).message) } }}>
                       {formatGBP(Math.round(o.perUnitIncVatPence))}
-                      <small>{o.inStock ? `${o.leadTimeDays}d` : 'out'}{best ? ' · best' : ''}{fast && !best ? ' · fast' : ''}</small>
+                      <small>{o.inStock ? `${o.leadTimeDays}d` : 'out'}{best ? ' · best' : ''}{fast && !best ? ' · fast' : ''}{o.item.demo || o.item.priceSource === 'demo' ? ' · Demo' : ''}</small>
                     </button>
                   </td>
                 )
