@@ -852,3 +852,7 @@ body:has(.action-bar:not(.inline)) .scan-fab, body:has(.v-backdrop) .scan-fab { 
 .sup-codes { display: block; color: var(--muted); }
 .v6-instead { margin: 4px 0 0; color: var(--brand-deep); font-weight: 700; }
 .offer-row { align-items: flex-start; }
+
+/* v7: live supplier search links */
+a.v-card.live-link { flex-direction: row; align-items: center; text-decoration: none; color: inherit; min-height: 64px; }
+.live-arrow { font-size: 1.4rem; color: var(--muted); }
