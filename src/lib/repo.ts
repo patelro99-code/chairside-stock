@@ -3,6 +3,7 @@
 import { db, nowIso, uid } from './db'
 import { can, type Action } from './permissions'
 import { auditDigest, GENESIS } from './hash'
+import { describeOutboxRow, LEDGER_TABLES } from './sync'
 import { DEFAULT_SETTINGS } from './pricing'
 import type {
   AuditEntry, Batch, ImplantRecord, Location, Movement, Product, Settings, StockLevelRule, Supplier, SupplierItem, User,
@@ -33,6 +34,7 @@ export const TABLE_NAMES = {
   rules: 'stock_level_rules', batches: 'batches', movements: 'movements', pos: 'purchase_orders',
   emails: 'email_dispatches', receipts: 'goods_receipts', invoices: 'invoices', payments: 'payments',
   requests: 'chairside_requests', implants: 'implant_records', audit: 'audit_log',
+  returns: 'return_requests', creditNotes: 'credit_notes',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -219,5 +221,22 @@ export async function reportShortfall(siteId: string, date: string, summary: str
   const u = await requireUser()
   return tx(async () => {
     await audit(u, 'shortfall_reported', 'appointment_day', `${siteId}:${date}`, summary)
+  })
+}
+
+/**
+ * A manager gives up on a stuck change that will never send (e.g. a catalogue edit the server rejects).
+ * Never for ledger tables: stock movements, the audit log, payments and orders are retried until they go.
+ * Returns recount: true so the screen can ask someone to recount what the lost change touched.
+ */
+export async function discardOutboxRow(seq: number) {
+  const u = await requireUser('discard_sync')
+  return tx(async () => {
+    const e = await db.outbox.get(seq)
+    if (!e) throw new Error('That change has already gone')
+    if (LEDGER_TABLES.has(e.table)) throw new PermissionError(`${describeOutboxRow(e)} is part of the practice's records and can't be discarded. Retry it instead.`)
+    await db.outbox.delete(seq)
+    await audit(u, 'sync_row_discarded', e.table, String(e.row.id ?? seq), `${describeOutboxRow(e)}: ${e.lastError ?? 'stuck'}`)
+    return { recount: true, what: describeOutboxRow(e) }
   })
 }

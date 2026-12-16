@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { receivableFor, receiveGoods, type ReceiveInput } from '../lib/purchasing'
+import { createReturn, returnLinesFromReceipt } from '../lib/returns'
 import { resolveScan } from '../lib/lookup'
 import { descendants } from '../lib/stock'
 import { label } from '../lib/machine'
@@ -82,6 +83,11 @@ export function GoodsIn() {
             </div>
           ))}
         </div>
+        {returnLinesFromReceipt(result).length ? (
+          <button className="xl primary block" onClick={async () => {
+            try { await createReturn(result.poId, returnLinesFromReceipt(result)); cue('ok'); toast('Return requested. The supplier is asked to collect.') } catch (e) { cue('error'); toast((e as Error).message) }
+          }}>Send back {returnLinesFromReceipt(result).reduce((s, l) => s + l.units, 0)} item(s)</button>
+        ) : null}
         <div className="row"><Link className="btn primary" to={`/po/${result.poId}`}>Open the order</Link><button onClick={() => { setResult(undefined); setParams({}) }}>Next delivery</button></div>
       </div>
     )

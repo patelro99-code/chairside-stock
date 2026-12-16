@@ -3,8 +3,8 @@
 
 import Dexie, { type Table } from 'dexie'
 import type {
-  Appointment, AuditEntry, Batch, ChairsideRequest, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
-  Movement, Payment, Photo, Product, PurchaseOrder, StockLevelRule, Supplier, SupplierItem, SyncConflict, User,
+  Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
+  Movement, Payment, Photo, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem, SyncConflict, User,
 } from './types'
 
 export interface OutboxEntry {
@@ -13,6 +13,11 @@ export interface OutboxEntry {
   op: 'upsert' | 'delete'
   row: Record<string, unknown>
   at: string
+  /** Sync confidence: set on the head row when a push of it fails, so a stuck change is visible. */
+  attempts?: number
+  lastError?: string
+  lastTriedAt?: string
+  firstFailedAt?: string
 }
 
 export interface Meta { key: string; value: unknown }
@@ -37,6 +42,8 @@ export class ChairsideDB extends Dexie {
   audit!: Table<AuditEntry, string>
   appointments!: Table<Appointment, string>
   photos!: Table<Photo, string>
+  returns!: Table<ReturnRequest, string>
+  creditNotes!: Table<CreditNote, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -70,6 +77,11 @@ export class ChairsideDB extends Dexie {
       requests: 'id, status, siteId, roomId, requestedBy, requestedAt',
       conflicts: 'id, resolved, at',
       audit: 'id, at, entity, seq',
+    })
+    // v3: returns to suppliers and their credit notes. Existing stores unchanged.
+    this.version(3).stores({
+      returns: 'id, poId, status',
+      creditNotes: 'id, supplierId, poId, status',
     })
   }
 }

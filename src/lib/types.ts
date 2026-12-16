@@ -109,7 +109,7 @@ export interface Batch {
   recallRef?: string
 }
 
-export type MovementType = 'count' | 'receive' | 'use' | 'transfer_out' | 'transfer_in' | 'adjust' | 'waste'
+export type MovementType = 'count' | 'receive' | 'use' | 'transfer_out' | 'transfer_in' | 'adjust' | 'waste' | 'return_out'
 
 export interface Movement {
   id: string
@@ -242,6 +242,57 @@ export interface Invoice {
   matchNotes: string[]
   approvedBy?: string
   approvedAt?: string
+  createdBy: string
+  createdAt: string
+  version: number
+}
+
+// ---------- returns and credit notes ----------
+
+export type ReturnReason = 'damaged' | 'wrong_item' | 'short_dated' | 'expired' | 'recalled' | 'over'
+export type ReturnStatus = 'requested' | 'authorised' | 'collected' | 'credited' | 'rejected'
+
+export interface ReturnLine {
+  productId: string
+  batchId?: string
+  units: number
+  reason: ReturnReason
+  photoId?: string
+  /** Shelf the units are taken from when they were booked into stock. Absent when they were refused at the door. */
+  fromLocationId?: string
+}
+
+export interface ReturnRequest {
+  id: string
+  poId: string
+  supplierId: string
+  lines: ReturnLine[]
+  status: ReturnStatus
+  /** The supplier's returns authorisation number. */
+  rmaRef?: string
+  rejectedReason?: string
+  requestedBy: string
+  requestedAt: string
+  authorisedAt?: string
+  collectedAt?: string
+  collectedBy?: string
+  history: { at: string; userId: string; from: ReturnStatus | null; to: ReturnStatus; note?: string }[]
+  version: number
+}
+
+export type CreditNoteStatus = 'received' | 'applied' | 'void'
+
+export interface CreditNote {
+  id: string
+  supplierId: string
+  poId: string
+  returnId?: string
+  number: string
+  netPence: number
+  vatPence: number
+  totalPence: number
+  status: CreditNoteStatus
+  /** Who entered it: a practice user id, or a supplier user id when the supplier sent it through the portal. */
   createdBy: string
   createdAt: string
   version: number

@@ -6,7 +6,8 @@ import { verifyChain } from '../lib/hash'
 import { emailAdapter, paymentAdapter } from '../lib/integrations'
 import type { Settings as S } from '../lib/types'
 import { seedDemo } from '../lib/seed'
-import { pendingCount, syncNow } from '../lib/sync'
+import { lastSynced, pendingCount, syncNow } from '../lib/sync'
+import { SyncCard } from '../components/SyncCard'
 import { supabase } from '../lib/supabase'
 import { ROLE_LABEL } from '../lib/permissions'
 import { useCan, useToast, useUser } from '../components/ui'
@@ -96,12 +97,15 @@ export function Settings() {
   const user = useUser()
   const users = useLiveQuery(() => db.users.toArray(), [])
   const pending = useLiveQuery(() => pendingCount(), [])
+  const synced = useLiveQuery(() => lastSynced(), [])
   const [busy, setBusy] = useState(false)
   return (
     <div>
       <h1>Settings</h1>
+      <SyncCard />
       <div className="card stack">
         <b>Data and sync</b>
+        <p>Last synced: {synced ? new Date(synced).toLocaleString('en-GB') : supabase ? 'not yet on this phone' : 'never (demo mode, no cloud yet)'}</p>
         {supabase ? <p>Cloud sync is on (UK region). {pending} changes waiting to sync.</p>
           : <p><span className="pill warn">Demo mode</span> Data is stored on this device only. {pending} changes are queued and will sync once the practice's cloud database is switched on.</p>}
         <div className="row">

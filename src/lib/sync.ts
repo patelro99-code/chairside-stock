@@ -3,14 +3,14 @@
 // Pulls bring other devices' rows down since the last pull.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { db } from './db'
+import { db, type OutboxEntry } from './db'
 
 export interface SyncResult { pushed: number; failed: number; pulled: number; mode: 'demo' | 'cloud' }
 
 export const SYNCED_TABLES = [
   'locations', 'products', 'suppliers', 'supplier_items', 'stock_level_rules', 'batches',
   'movements', 'purchase_orders', 'email_dispatches', 'goods_receipts', 'invoices', 'payments',
-  'chairside_requests', 'implant_records', 'audit_log',
+  'chairside_requests', 'implant_records', 'audit_log', 'return_requests', 'credit_notes',
 ] as const
 
 const LOCAL: Record<string, keyof typeof db & string> = {
@@ -18,10 +18,11 @@ const LOCAL: Record<string, keyof typeof db & string> = {
   stock_level_rules: 'rules', batches: 'batches', movements: 'movements', purchase_orders: 'pos',
   email_dispatches: 'emails', goods_receipts: 'receipts', invoices: 'invoices', payments: 'payments',
   chairside_requests: 'requests', implant_records: 'implants', audit_log: 'audit',
+  return_requests: 'returns', credit_notes: 'creditNotes',
 }
 
 /** Tables whose rows carry a version and can clash when two phones edit the same row offline. */
-const VERSIONED = new Set(['purchase_orders', 'invoices', 'chairside_requests'])
+const VERSIONED = new Set(['purchase_orders', 'invoices', 'chairside_requests', 'return_requests'])
 
 type Versioned = { id: string; version: number; status?: string; fulfilledBy?: string; fulfilledAt?: string }
 
@@ -72,11 +73,56 @@ export async function push(client: SupabaseClient, batchSize = 200): Promise<{ p
       const res = e.op === 'upsert'
         ? await client.from(e.table).upsert(toRemote(e.row))
         : await client.from(e.table).delete().eq('id', e.row.id as string)
-      if (res.error) return { pushed, failed: 1 }
+      if (res.error) {
+        // Record why on the head row and stop: later rows wait behind it, so ordering is kept and nothing is skipped.
+        const at = new Date().toISOString()
+        await db.outbox.update(e.seq!, { attempts: (e.attempts ?? 0) + 1, lastError: res.error.message ?? String(res.error), lastTriedAt: at, firstFailedAt: e.firstFailedAt ?? at })
+        return { pushed, failed: 1 }
+      }
       await db.outbox.delete(e.seq!)
       pushed++
     }
   }
+}
+
+// ---------- sync confidence ----------
+
+/** Tables that are ledgers: a stuck row here is never discarded, only retried. */
+export const LEDGER_TABLES = new Set(['movements', 'audit_log', 'payments', 'purchase_orders'])
+
+/** How long a change may fail to send before people are told about it. */
+export const STUCK_AFTER_MS = 10 * 60 * 1000
+
+const PLAIN: Record<string, string> = {
+  movements: 'A stock change', purchase_orders: 'A change to an order', audit_log: 'A history entry', payments: 'A payment record',
+  invoices: 'An invoice', chairside_requests: 'A chairside request', goods_receipts: 'A delivery check-in', email_dispatches: 'An order email record',
+  batches: 'A batch record', products: 'An item in the catalogue', supplier_items: 'A supplier price', suppliers: 'A supplier',
+  locations: 'A room or shelf', stock_level_rules: 'A stock level', implant_records: 'An implant record',
+  return_requests: 'A return to a supplier', credit_notes: 'A credit note',
+}
+
+export function describeOutboxRow(e: OutboxEntry): string {
+  return PLAIN[e.table] ?? `A change to ${e.table.replace(/_/g, ' ')}`
+}
+
+export interface StuckRow { entry: OutboxEntry; what: string; minutes: number; ledger: boolean; waitingBehind: number }
+
+/** The head row, if it has been failing for longer than STUCK_AFTER_MS. Pure over the rows given. */
+export function stuckHead(rows: OutboxEntry[], now = Date.now()): StuckRow | undefined {
+  const sorted = [...rows].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  const head = sorted[0]
+  if (!head?.firstFailedAt) return undefined
+  const ms = now - Date.parse(head.firstFailedAt)
+  if (ms < STUCK_AFTER_MS) return undefined
+  return { entry: head, what: describeOutboxRow(head), minutes: Math.floor(ms / 60000), ledger: LEDGER_TABLES.has(head.table), waitingBehind: sorted.length - 1 }
+}
+
+export async function stuckRow(now = Date.now()) {
+  return stuckHead(await db.outbox.toArray(), now)
+}
+
+export async function lastSynced(): Promise<string | undefined> {
+  return (await db.meta.get('lastSyncedAt'))?.value as string | undefined
 }
 
 // Each table keeps its own cursor taken from the server's updated_at values (never this
@@ -135,5 +181,6 @@ export async function syncNow(client: SupabaseClient | null): Promise<SyncResult
   }
   const p = await push(client)
   const pulled = p.failed ? 0 : await pull(client)
+  if (!p.failed) await db.meta.put({ key: 'lastSyncedAt', value: new Date().toISOString() })
   return { ...p, pulled, mode: 'cloud' }
 }

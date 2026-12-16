@@ -14,6 +14,7 @@ import { emailAdapter } from '../lib/integrations'
 import { cue } from '../lib/feedback'
 import { useCan, useToast, useUser } from '../components/ui'
 import { InvoicePill, POStatusPill, POTrack } from '../components/workflow'
+import { ReturnsCard } from '../components/Returns'
 
 function download(name: string, bytes: Uint8Array | string, type: string) {
   const blob = new Blob([bytes as BlobPart], { type })
@@ -167,6 +168,8 @@ export function PODetail() {
           ))}
         </div>
       ) : null}
+
+      {data.receipts.length || ['received', 'closed'].includes(po.status) ? <ReturnsCard po={po} /> : null}
 
       {data.invoices.length ? (
         <div className="card">

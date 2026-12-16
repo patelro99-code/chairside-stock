@@ -2,7 +2,7 @@
 // Every status change in the app goes through `assertTransition`, so an illegal jump
 // (e.g. paying an unmatched invoice, or receiving an order that was never sent) fails loudly.
 
-import type { InvoiceStatus, POStatus, Payment, RequestStatus } from './types'
+import type { InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
 
 export class TransitionError extends Error {}
 
@@ -43,6 +43,15 @@ export const INVOICE_FLOW: Graph<InvoiceStatus> = {
   paying: ['paid', 'payment_failed'],
   payment_failed: ['paying', 'approved'],
   paid: [],
+}
+
+/** Returns: the supplier authorises (or refuses), the courier collects, a credit note closes it. A credit may come before collection. */
+export const RETURN_FLOW: Graph<ReturnStatus> = {
+  requested: ['authorised', 'rejected'],
+  authorised: ['collected', 'credited'],
+  collected: ['credited'],
+  credited: [],
+  rejected: [],
 }
 
 export const PAYMENT_FLOW: Graph<Payment['status']> = {

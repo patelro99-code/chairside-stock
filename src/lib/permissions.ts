@@ -7,7 +7,7 @@ export type Action =
   | 'edit_catalogue' | 'edit_locations' | 'edit_levels' | 'edit_settings'
   | 'quarantine' | 'recall' | 'record_implant' | 'export_implants'
   | 'record_invoice' | 'approve_invoice' | 'pay_invoice' | 'pay_invoice_high'
-  | 'view_audit' | 'manage_users' | 'view_spend'
+  | 'view_audit' | 'manage_users' | 'view_spend' | 'discard_sync'
 
 const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine']
 
@@ -17,14 +17,14 @@ const MATRIX: Record<Role, Action[]> = {
   associate: ['stocktake', 'transfer', 'use', 'request_item', 'record_implant', 'export_implants'],
   manager: [
     ...FLOOR, 'approve_order', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
-    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend',
+    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend', 'discard_sync',
   ],
   // Finance lead: invoices and payments, read-only on stock. Cannot approve the orders they pay.
   finance: ['record_invoice', 'pay_invoice', 'view_audit', 'view_spend'],
   owner: [
     ...FLOOR, 'approve_order', 'approve_order_high', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
     'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'pay_invoice', 'pay_invoice_high',
-    'view_audit', 'manage_users', 'view_spend',
+    'view_audit', 'manage_users', 'view_spend', 'discard_sync',
   ],
 }
 
