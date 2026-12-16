@@ -3,8 +3,9 @@
 
 import Dexie, { type Table } from 'dexie'
 import type {
-  Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
-  Movement, Payment, Photo, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem, SyncConflict, User,
+  AdvanceShipNotice, AppNotification, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
+  Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
+  SupplierOrg, SupplierUser, SyncConflict, User,
 } from './types'
 
 export interface OutboxEntry {
@@ -44,6 +45,12 @@ export class ChairsideDB extends Dexie {
   photos!: Table<Photo, string>
   returns!: Table<ReturnRequest, string>
   creditNotes!: Table<CreditNote, string>
+  supplierOrgs!: Table<SupplierOrg, string>
+  supplierAccounts!: Table<PracticeSupplierAccount, string>
+  supplierUsers!: Table<SupplierUser, string>
+  asns!: Table<AdvanceShipNotice, string>
+  priceProposals!: Table<PriceProposal, string>
+  notifications!: Table<AppNotification, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -82,6 +89,15 @@ export class ChairsideDB extends Dexie {
     this.version(3).stores({
       returns: 'id, poId, status',
       creditNotes: 'id, supplierId, poId, status',
+    })
+    // v4: the supplier network. Supplier users live in their own table, never in users. Existing stores unchanged.
+    this.version(4).stores({
+      supplierOrgs: 'id',
+      supplierAccounts: 'id, supplierId, supplierOrgId',
+      supplierUsers: 'id, supplierOrgId',
+      asns: 'id, poId, supplierOrgId, status, sentAt',
+      priceProposals: 'id, supplierOrgId, status, effectiveFrom',
+      notifications: 'id, audience, at, readAt',
     })
   }
 }

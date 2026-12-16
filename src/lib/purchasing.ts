@@ -4,7 +4,7 @@
 import { db, nowIso, uid } from './db'
 import { assertTransition, PO_FLOW, PO_OPEN, PO_RECEIVABLE } from './machine'
 import { approvalRoute, bestAndFastest, compareOffers, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
-import { audit, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
+import { accountNumberFor, audit, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
 import { deriveLevels, descendants, sitePositions, daysUntil, type Position } from './stock'
 import { emailAdapter } from './integrations'
 import { poEmail, poFileName, poPdf, type PODocContext } from './podoc'
@@ -295,7 +295,7 @@ export async function poContext(po: PurchaseOrder): Promise<PODocContext> {
     po, supplier: supplier!, site, practiceName: PRACTICE_NAME,
     products: new Map(products.map((p) => [p.id, p])), items: new Map(items.map((i) => [i.id, i])),
     deliveryAddress: `${PRACTICE_NAME}, ${site?.name ?? ''} site (demo address)`,
-    accountNumber: (await db.meta.get(`account:${po.supplierId}`))?.value as string | undefined,
+    accountNumber: await accountNumberFor(po.supplierId),
     approvedByName: po.approvedBy === 'system' ? 'auto-approval rules' : approver?.name,
   }
 }

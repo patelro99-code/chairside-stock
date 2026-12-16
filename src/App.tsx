@@ -6,7 +6,7 @@ import { setCurrentUser } from './lib/repo'
 import { ROLE_LABEL } from './lib/permissions'
 import { REQUEST_OPEN } from './lib/machine'
 import { applyGlove, gloveMode, setGloveMode } from './lib/feedback'
-import { ToastProvider, useUser } from './components/ui'
+import { ToastProvider, usePrincipal, useUser } from './components/ui'
 import { OnlineBadge, useSite } from './components/workflow'
 import { Stocktake } from './pages/Stocktake'
 import { Move } from './pages/Move'
@@ -30,6 +30,7 @@ import { Approve, RunningLow, Spend } from './simple/Manager'
 import { InvoicesToPay } from './simple/Invoices'
 import { Desk } from './simple/Desk'
 import { TomorrowPage } from './simple/Tomorrow'
+import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
@@ -46,21 +47,35 @@ function useGlove(role?: Role) {
 
 const initials = (name: string) => name.split(' (')[0].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()
 
+function PersonSwitcher({ current }: { current?: { id: string; name: string } }) {
+  const users = useLiveQuery(() => db.users.toArray(), [])
+  const suppliers = useLiveQuery(() => db.supplierUsers.toArray(), [])
+  return (
+    <label className="avatar" title="Switch person">
+      <span aria-hidden="true">{current ? initials(current.name) : '?'}</span>
+      <select aria-label="Signed in as" value={current?.id ?? ''} onChange={(e) => setCurrentUser(e.target.value)}>
+        <optgroup label="Practice staff">
+          {(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {ROLE_LABEL[u.role]}</option>)}
+        </optgroup>
+        {suppliers?.length ? (
+          <optgroup label="Supplier demo">
+            {suppliers.map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {u.name.split(' (')[1]?.replace(')', '')}</option>)}
+          </optgroup>
+        ) : null}
+      </select>
+    </label>
+  )
+}
+
 function TopBar() {
   const user = useUser()
-  const users = useLiveQuery(() => db.users.toArray(), [])
   useGlove(user?.role)
   return (
     <div className="topbar">
       <Link to="/" className="brand" aria-label="Chairside Stock home"><span className="brand-mark"><Icon name="box" size={20} /></span><span className="brand-name">Chairside</span></Link>
       {!supabase ? <span className="demo-tag">Demo</span> : null}
       <OnlineBadge />
-      <label className="avatar" title="Switch person">
-        <span aria-hidden="true">{user ? initials(user.name) : '?'}</span>
-        <select aria-label="Signed in as" value={user?.id ?? ''} onChange={(e) => setCurrentUser(e.target.value)}>
-          {(users ?? []).map((u) => <option key={u.id} value={u.id}>{u.name.split(' (')[0]} · {ROLE_LABEL[u.role]}</option>)}
-        </select>
-      </label>
+      <PersonSwitcher current={user} />
     </div>
   )
 }
@@ -143,6 +158,12 @@ function ScrollTop() {
 }
 
 function Shell() {
+  const principal = usePrincipal()
+  if (principal?.kind === 'supplier') return <SupplierApp user={principal.user} switcher={<PersonSwitcher current={principal.user} />} />
+  return <ClinicShell />
+}
+
+function ClinicShell() {
   const user = useUser()
   const [, force] = useState(0)
   const role = user?.role

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { currentUser } from '../lib/repo'
+import { currentPrincipal, currentUser } from '../lib/repo'
 import { can, type Action } from '../lib/permissions'
 import type { Location, User } from '../lib/types'
 
@@ -24,6 +24,11 @@ export const useToast = () => useContext(ToastCtx)
 
 export function useUser(): User | undefined {
   return useLiveQuery(() => currentUser(), [])
+}
+
+/** Practice staff or a supplier portal user (demo switcher). */
+export function usePrincipal() {
+  return useLiveQuery(() => currentPrincipal(), [])
 }
 
 export function useCan(action: Action): boolean {
