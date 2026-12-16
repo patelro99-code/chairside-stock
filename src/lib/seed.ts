@@ -5,6 +5,7 @@ import { gtinCheckDigit } from './gs1'
 import { PRACTICE_ID } from './repo'
 import { deliveryFor, vatOf } from './pricing'
 import { V5_PRODUCTS, seedChairside } from './seedChairside'
+import { buildCatalogueSeed, ATTRIBUTE_SCHEMAS } from './seedCatalogue'
 import type {
   UsageMode, AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser, InstallerUser, PracticeSetup,
   Appointment, Batch, Category, ChairsideRequest, EmailDispatch, Invoice, Location, Movement, OrderLine, Product, PurchaseOrder,
@@ -202,7 +203,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 8
+export const SEED_VERSION = 9
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -239,6 +240,8 @@ export async function seedDemo(force = false) {
         pricePence: price, packQty: pack, priceUpdatedAt: nowIso(), vatRate: 0.2,
         inStock: !OUT_OF_STOCK.has(`si-${i + 1}-${j}`), leadTimeDays: SLOW.get(`si-${i + 1}-${j}`),
         ...(PORTAL.has(sid) ? { stockUpdatedAt: nowIso() } : {}),
+        // v6 (C3): every seeded price is invented. Same price, pack and id as before; only its provenance is added.
+        priceSource: 'demo', priceSourceId: 'ds-demo', demo: true,
       }))
       // two lots for batch-tracked products: one expiring soon to show alerts
       const lots: Batch[] = []
@@ -287,6 +290,15 @@ export async function seedDemo(force = false) {
     movements.push({ id: 'm-exp-lido', practiceId: PRACTICE_ID, locationId: homeShelf('site-n', PRODUCTS[Number(lido.slice(5)) - 1], Number(lido.slice(5)) - 1), productId: lido, batchId: 'b-exp-lido', type: 'count', qty: 1, userId: 'u-nurse', at })
     movements.push({ id: 'm-rec-bond', practiceId: PRACTICE_ID, locationId: homeShelf('site-n', PRODUCTS[Number(bond.slice(5)) - 1], Number(bond.slice(5)) - 1), productId: bond, batchId: 'b-rec-bond', type: 'count', qty: 1, userId: 'u-nurse', at })
     await seedWorkflow(pidOf, items)
+    // v6 (seed 9): the branded catalogue. Existing products gain a genericId in place; everything else has new ids.
+    const cat = buildCatalogueSeed(PRACTICE_ID, products, at)
+    await db.attributeSchemas.bulkAdd(ATTRIBUTE_SCHEMAS)
+    await db.manufacturers.bulkAdd(cat.manufacturers)
+    await db.genericItems.bulkAdd(cat.generics)
+    await db.dataSources.bulkAdd(cat.sources)
+    await db.imageLicences.bulkAdd(cat.licences)
+    await db.imageAssets.bulkAdd(cat.images)
+    await db.clinicianPreferences.bulkAdd(cat.preferences)
     await db.products.bulkAdd(products)
     await db.supplierItems.bulkAdd(items)
     await db.rules.bulkAdd(rules)
@@ -307,6 +319,11 @@ export async function seedDemo(force = false) {
     await db.appointments.bulkAdd(appts)
     // v5 (seed 8): top-up shelves, the five disciplines' kit stock, kit templates and today's and tomorrow's list.
     await seedChairside({ products, batches })
+    await db.products.bulkAdd(cat.products)
+    await db.supplierItems.bulkAdd(cat.items)
+    await db.batches.bulkAdd(cat.batches)
+    await db.movements.bulkAdd(cat.movements)
+    await db.requests.bulkAdd(cat.requests)
     await db.meta.put({ key: 'seeded', value: SEED_VERSION })
     await db.meta.put({ key: 'currentUserId', value: 'u-nurse' })
     await db.meta.put({ key: 'tickedSuppliers', value: SUPPLIERS.map((x) => x.id) })

@@ -22,6 +22,11 @@ import { Implants } from './pages/Implants'
 import { Emergency } from './pages/Emergency'
 import { Locations } from './pages/Locations'
 import { Catalogue } from './pages/Catalogue'
+import { ProductPage } from './pages/Product'
+import { ImportWizard } from './pages/ImportWizard'
+import { CatalogueChanges } from './pages/CatalogueChanges'
+import { DataSourcesPage } from './pages/DataSources'
+import { UsualProducts } from './pages/UsualProducts'
 import { Audit, Settings } from './pages/Settings'
 import { TestLabels } from './pages/TestLabels'
 import { Home } from './simple/Home'
@@ -47,6 +52,7 @@ import { BottomSheet } from './ui/kit'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
+import { dailyImageCheck } from './lib/images'
 import type { Role } from './lib/types'
 
 /** Glove mode is on by default for floor roles on this phone, until someone switches it off. */
@@ -119,7 +125,10 @@ const MORE: MoreItem[] = [
   { to: '/goods-in', icon: 'truck', title: 'Delivered', sub: 'Check in a delivery', roles: ['finance'] },
   { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
   { to: '/owner', icon: 'pound', title: 'Owner reports', sub: 'Stock value, waste, cost per clinician', roles: BOSS },
-  { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
+  { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'Brands, prices per unit, price files', roles: BOSS },
+  { to: '/catalogue/changes', icon: 'list', title: 'Catalogue changes to check', sub: 'Possible matches from price files', roles: BOSS },
+  { to: '/data-sources', icon: 'shield', title: 'Data sources', sub: 'Where catalogue data and pictures come from', roles: BOSS },
+  { to: '/settings/usual', icon: 'tooth', title: 'My usual products', sub: 'Your brands, and when another will do', roles: ['dentist', 'associate', 'owner'] },
   { to: '/levels', icon: 'low', title: 'Levels the app suggests', sub: 'Accept, change, or undo automatic changes', roles: BOSS },
   { to: '/install', icon: 'box', title: 'Install', sub: 'Photograph cupboards, opening stock', roles: [...BOSS, 'nurse'] },
   { to: '/levels/start', icon: 'low', title: 'Set levels', sub: 'Cupboard by cupboard, one item at a time', roles: BOSS },
@@ -211,6 +220,8 @@ function BottomNav({ onWelcome }: { onWelcome: () => void }) {
 function ScrollTop() {
   const { pathname } = useLocation()
   useEffect(() => { window.scrollTo?.(0, 0) }, [pathname])
+  // v6 (C5): once a day, licences past their end date stop their images showing.
+  useEffect(() => { void dailyImageCheck() }, [])
   return null
 }
 
@@ -267,6 +278,11 @@ function ClinicShell() {
           <Route path="/emergency" element={<Emergency />} />
           <Route path="/locations" element={<Locations />} />
           <Route path="/catalogue" element={<Catalogue />} />
+          <Route path="/catalogue/import" element={<ImportWizard />} />
+          <Route path="/catalogue/changes" element={<CatalogueChanges />} />
+          <Route path="/data-sources" element={<DataSourcesPage />} />
+          <Route path="/product/:id" element={<ProductPage />} />
+          <Route path="/settings/usual" element={<UsualProducts />} />
           <Route path="/audit" element={<Audit />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/settings/kits" element={<KitsPage />} />

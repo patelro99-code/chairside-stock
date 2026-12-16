@@ -138,12 +138,12 @@ type Traceable = { outcome: 'scanned' | 'not_used'; implantId?: string; name?: s
 export function EndCheckSheet({ appointmentId, started, tapsBefore = 0, onClose }: { appointmentId: string; started: number; tapsBefore?: number; onClose: () => void }) {
   const toast = useToast()
   const data = useLiveQuery(async () => {
-    const [a, templates, products] = await Promise.all([db.appointments.get(appointmentId), db.kitTemplates.toArray(), db.products.toArray()])
+    const [a, templates, products, preferences] = await Promise.all([db.appointments.get(appointmentId), db.kitTemplates.toArray(), db.products.toArray(), db.clinicianPreferences.toArray()])
     const kitMoves = (await db.movements.toArray()).filter((m) => m.appointmentId === appointmentId && m.source === 'kit')
     const kit = a ? templateFor(templates, a.treatment) : undefined
     const trayLog = (await db.appointmentLogs.where('appointmentId').equals(appointmentId).toArray()).filter((l) => l.kind === 'tray_check' && l.seen?.length).sort((x, y) => y.at.localeCompare(x.at))[0]
     const seenNames = (trayLog?.seen ?? []).map((id) => products.find((p) => p.id === id)?.name ?? id)
-    return { a, kit, products, rows: kit ? endCheckRows(kit, kitMoves, products) : [], seenNames }
+    return { a, kit, products, rows: kit ? endCheckRows(kit, kitMoves, products, { preferences, clinicianId: a?.clinicianId }) : [], seenNames }
   }, [appointmentId])
   const taps = useRef(tapsBefore)
   const tap = () => { taps.current++ }
@@ -240,7 +240,7 @@ export function EndCheckSheet({ appointmentId, started, tapsBefore = 0, onClose 
         <div className="end-rows">
           {rows.map((r) => (
             <div key={r.match} className="end-row">
-              <div><b>{r.productName}</b><p className="muted">Kit took {r.deducted}</p></div>
+              <div><b>{r.productName}</b><p className="muted">Kit took {r.deducted}</p>{r.instead && <p className="v6-instead">{r.instead}</p>}</div>
               <Stepper label={r.productName} value={deltas[r.match] ?? 0} min={-r.deducted} max={20} onTap={tap} onChange={(n) => setDeltas((d) => ({ ...d, [r.match]: n }))} />
             </div>
           ))}

@@ -626,7 +626,13 @@ export async function acceptPriceList(proposalId: string) {
     for (const r of p.rows) {
       const it = items.find((i) => i.id === r.supplierItemId || i.sku === r.sku)
       if (!it) { skipped.push(r.sku); continue }
-      await write('supplierItems', { ...it, pricePence: r.pricePence, packQty: r.packQty ?? it.packQty, priceUpdatedAt: p.effectiveFrom > nowIso().slice(0, 10) ? p.effectiveFrom : nowIso() })
+      await write('supplierItems', {
+        ...it, pricePence: r.pricePence, packQty: r.packQty ?? it.packQty, priceUpdatedAt: p.effectiveFrom > nowIso().slice(0, 10) ? p.effectiveFrom : nowIso(),
+        // v6 (C3): a portal price says so, and which price list it came from
+        priceSource: 'portal', priceSourceId: p.id, demo: it.demo,
+        ...(r.ref ? { manufacturerRef: r.ref } : {}), ...(r.gtin14 ? { gtin14: r.gtin14 } : {}), ...(r.unitsPerPack ? { unitsPerPack: r.unitsPerPack } : {}),
+        ...(r.packDescription ? { packDescription: r.packDescription } : {}), ...(r.listPricePence !== undefined ? { listPricePence: r.listPricePence } : {}),
+      })
       changed++
     }
     const next: PriceProposal = { ...p, status: 'accepted', decidedBy: u.id, decidedAt: nowIso() }

@@ -1,3 +1,4 @@
+import { DemoTag } from '../ui/catalogue'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -112,7 +113,7 @@ export function PODetail() {
                     <button className="small" onClick={() => setDraftLine(po.siteId, l.supplierItemId, l.packs + 1)} aria-label="One pack more">+</button>
                   </span>
                 ) : l.packs}</td>
-                <td className="num">{formatGBP(l.unitPricePence)}</td>
+                <td className="num">{formatGBP(l.unitPricePence)}{it && (it.demo || it.priceSource === 'demo') ? <> <DemoTag /></> : null}</td>
                 <td className="num">{formatGBP(l.packs * l.unitPricePence)}</td>
                 <td className="num">{l.receivedUnits ? `${l.receivedUnits}/${ordered}` : PO_RECEIVABLE.includes(po.status) ? `0/${ordered}` : ''}</td>
               </tr>

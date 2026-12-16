@@ -57,6 +57,9 @@ export function basketUrl(supplier: Supplier, lines: { sku: string; packs: numbe
   return supplier.basketUrlTemplate.replace('{items}', items)
 }
 
+/** C3: a demo price says "Demo" wherever it goes, exports and order drafts included. */
+export const isDemoPrice = (item: Pick<SupplierItem, 'demo' | 'priceSource'>) => !!item.demo || item.priceSource === 'demo'
+
 function common(supplier: Supplier, lines: OrderLine[], ctx: HandoffContext) {
   const rows = lines.map((l) => {
     const item = ctx.items.get(l.supplierItemId)!
@@ -69,14 +72,15 @@ function common(supplier: Supplier, lines: OrderLine[], ctx: HandoffContext) {
   const totalPence = lines.reduce((s, l) => s + l.packs * l.unitPricePence, 0)
   const checklist = [
     `${supplier.name} order ${ctx.orderRef} for ${ctx.practiceName}, ${ctx.siteName}`,
-    ...rows.map(({ l, item, product }) => `[ ] ${item.sku}  x${l.packs}  ${product.name}`),
+    ...rows.map(({ l, item, product }) => `[ ] ${item.sku}  x${l.packs}  ${product.name}${isDemoPrice(item) ? '  (Demo price)' : ''}`),
     `Estimated total ${formatGBP(totalPence)} ex VAT (practice-entered prices — check on the supplier site)`,
+    ...(rows.some(({ item }) => isDemoPrice(item)) ? ['Prices marked Demo are made up for the demo. They are not quotes.'] : []),
   ].join('\n')
   const csv = [
-    ['Order ref', 'Supplier SKU', 'Product', 'Packs', 'Pack size', 'Unit price ex VAT', 'Line total ex VAT'].join(','),
+    ['Order ref', 'Supplier SKU', 'Product', 'Packs', 'Pack size', 'Unit price ex VAT', 'Line total ex VAT', 'Price note'].join(','),
     ...rows.map(({ l, item, product }) => [
       ctx.orderRef, item.sku, product.name, l.packs, item.packQty,
-      (l.unitPricePence / 100).toFixed(2), ((l.packs * l.unitPricePence) / 100).toFixed(2),
+      (l.unitPricePence / 100).toFixed(2), ((l.packs * l.unitPricePence) / 100).toFixed(2), isDemoPrice(item) ? 'Demo' : '',
     ].map(csvCell).join(',')),
   ].join('\n')
   return { lineLinks, totalPence, checklist, csv }

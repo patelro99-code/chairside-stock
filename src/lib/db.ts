@@ -6,6 +6,7 @@ import type {
   AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
   Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
   SupplierOrg, SupplierUser, SyncConflict, User,
+  GenericItem, AttributeSchema, Manufacturer, DataSource, CatalogueImport, CatalogueEntry, MatchSuggestion, ImageAsset, ImageLicence, ClinicianPreference, ProductAlias, MappingTemplate,
   PracticeSetup, InstallerUser, KitTemplate, AppointmentLog, ShelfCheck, KitSuggestion, InstallGrant, InstallSession, CapturePhoto, Detection, ProductReference, LevelSuggestion, VisionUsage, DemandEstimate,
 } from './types'
 
@@ -67,6 +68,18 @@ export class ChairsideDB extends Dexie {
   appointmentLogs!: Table<AppointmentLog, string>
   shelfChecks!: Table<ShelfCheck, string>
   kitSuggestions!: Table<KitSuggestion, string>
+  genericItems!: Table<GenericItem, string>
+  attributeSchemas!: Table<AttributeSchema, string>
+  manufacturers!: Table<Manufacturer, string>
+  dataSources!: Table<DataSource, string>
+  catalogueImports!: Table<CatalogueImport, string>
+  catalogueEntries!: Table<CatalogueEntry, string>
+  matchSuggestions!: Table<MatchSuggestion, string>
+  imageAssets!: Table<ImageAsset, string>
+  imageLicences!: Table<ImageLicence, string>
+  clinicianPreferences!: Table<ClinicianPreference, string>
+  productAliases!: Table<ProductAlias, string>
+  mappingTemplates!: Table<MappingTemplate, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -139,6 +152,23 @@ export class ChairsideDB extends Dexie {
       appointmentLogs: 'id, appointmentId, at',
       shelfChecks: 'id, locationId, at',
       kitSuggestions: 'id, kitTemplateId, status',
+    })
+    // v8: the branded catalogue. Products gain indexes (old rows simply lack the fields). catalogueEntries is a
+    // reference store for imported rows: written in bulk, never through the outbox (see docs/v6-branded-catalogue.md).
+    this.version(8).stores({
+      products: 'id, gtin, category, genericId, refNorm, manufacturerId, *gtinList',
+      genericItems: 'id, category, name',
+      attributeSchemas: 'id',
+      manufacturers: 'id, name',
+      dataSources: 'id, kind, status',
+      catalogueImports: 'id, dataSourceId, supplierId, status, at',
+      catalogueEntries: 'id, importId, supplierId, gtin14, refNorm, sku, productId',
+      matchSuggestions: 'id, status, kind',
+      imageAssets: 'id, productId, origin',
+      imageLicences: 'id, status',
+      clinicianPreferences: 'id, userId, genericId',
+      productAliases: 'id, dropId, keepId',
+      mappingTemplates: 'id, supplierId, dataSourceId',
     })
   }
 }

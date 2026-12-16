@@ -16,6 +16,10 @@ export const SYNCED_TABLES = [
   'practice_supplier_accounts', 'asns', 'price_proposals', 'notifications', 'stocktake_sessions',
   // v5: the chairside flow. No tray photo table exists anywhere (A10).
   'appointments', 'kit_templates', 'appointment_logs', 'shelf_checks', 'kit_suggestions',
+  // v6: the branded catalogue. catalogue_entries is deliberately absent: an import can be 50,000 rows, so staged rows
+  // never pass through the outbox. They are a reference store that is rebuilt from the uploaded file (see the write-up).
+  'generic_items', 'attribute_schemas', 'manufacturers', 'data_sources', 'catalogue_imports', 'match_suggestions',
+  'image_assets', 'image_licences', 'clinician_preferences', 'product_aliases', 'mapping_templates',
 ] as const
 
 const LOCAL: Record<string, keyof typeof db & string> = {
@@ -26,6 +30,9 @@ const LOCAL: Record<string, keyof typeof db & string> = {
   return_requests: 'returns', credit_notes: 'creditNotes',
   practice_supplier_accounts: 'supplierAccounts', asns: 'asns', price_proposals: 'priceProposals', notifications: 'notifications', stocktake_sessions: 'stocktakes',
   appointments: 'appointments', kit_templates: 'kitTemplates', appointment_logs: 'appointmentLogs', shelf_checks: 'shelfChecks', kit_suggestions: 'kitSuggestions',
+  generic_items: 'genericItems', attribute_schemas: 'attributeSchemas', manufacturers: 'manufacturers', data_sources: 'dataSources', catalogue_imports: 'catalogueImports',
+  match_suggestions: 'matchSuggestions', image_assets: 'imageAssets', image_licences: 'imageLicences', clinician_preferences: 'clinicianPreferences',
+  product_aliases: 'productAliases', mapping_templates: 'mappingTemplates',
 }
 
 /** Tables whose rows carry a version and can clash when two phones edit the same row offline. */

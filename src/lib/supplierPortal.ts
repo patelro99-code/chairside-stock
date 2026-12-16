@@ -10,8 +10,9 @@ import { daysUntil } from './stock'
 import { addInvoice, addCreditNote, type CreditNoteInput, type InvoiceInput } from './finance'
 import { stepReturn } from './returns'
 import { applyAmendments, ConflictError, PRACTICE_NAME, priced, shortName } from './purchasing'
-import { audit, currentPrincipal, getSettings, notify, PermissionError, requireSupplier, tx, write } from './repo'
+import { audit, currentPrincipal, getSettings, notify, PermissionError, PRACTICE_ID, requireSupplier, tx, write } from './repo'
 import { parseCatalogueCsv } from './adapters'
+import { parseCatalogueFile } from './catalogueImport'
 import { stockConfirmed } from './freshness'
 import type {
   AdvanceShipNotice, AmendmentKind, ASNLine, Category, POAmendment, POStatus, PriceProposal, PriceProposalRow, PurchaseOrder, SignOffRole, SupplierUser,
@@ -245,7 +246,19 @@ export async function proposePriceList(rows: PriceProposalRow[] | string, effect
     if (typeof rows === 'string') {
       const parsed = parseCatalogueCsv(rows)
       if (parsed.errors.length) throw new Error(parsed.errors[0])
-      list = parsed.rows.map((r) => ({ sku: r.sku, name: r.name, packQty: r.packQty, pricePence: r.pricePence }))
+      // v6: the richer parser reads REF, GTIN and pack columns when the list has them (an invalid GTIN is refused).
+      const rich = parseCatalogueFile(rows)
+      const bad = rich.errors.find((e) => /GTIN/.test(e.message))
+      if (bad) throw new Error(`Row ${bad.rowNo}: ${bad.message}`)
+      list = parsed.rows.map((r) => {
+        const x = rich.rows.find((y) => y.sku === r.sku)
+        return {
+          sku: r.sku, name: r.name, packQty: r.packQty, pricePence: r.pricePence,
+          ...(x?.ref ? { ref: x.ref } : {}), ...(x?.gtin ? { gtin14: x.gtin } : {}), ...(x?.unitsPerPack && rich.mapping.unitsPerPack !== undefined ? { unitsPerPack: x.unitsPerPack } : {}),
+          ...(x?.packDescription && rich.mapping.packDescription !== undefined && rich.mapping.unitsPerPack !== undefined ? { packDescription: x.packDescription } : {}),
+          ...(x?.listPricePence !== undefined ? { listPricePence: x.listPricePence } : {}),
+        }
+      })
     } else list = rows
     if (!list.length) throw new Error('The price list is empty')
     const items = await db.supplierItems.where('supplierId').equals(account.supplierId).toArray()
@@ -358,21 +371,36 @@ export async function listReturns(): Promise<SupplierReturnView[]> {
   }))
 }
 
-export interface SupplierCatalogueRow { supplierItemId: string; sku: string; name: string; packQty: number; pricePence: number; inStock: boolean; leadTimeDays?: number; stockConfirmed: boolean; stockUpdatedAt?: string }
-export interface SupplierAccountView { accountId: string; practiceName: string; accountNumber?: string; noSubstituteCategories: Category[]; items: SupplierCatalogueRow[]; pendingPriceLists: number }
+export interface SupplierCatalogueRow {
+  supplierItemId: string; sku: string; name: string; packQty: number; pricePence: number; inStock: boolean; leadTimeDays?: number; stockConfirmed: boolean; stockUpdatedAt?: string
+  /** v6: the richer columns a supplier can keep up to date. */
+  manufacturerRef?: string; gtin14?: string; unitsPerPack?: number; packDescription?: string; listPricePence?: number; demo?: boolean
+}
+export interface SupplierAccountView {
+  accountId: string; practiceName: string; accountNumber?: string; noSubstituteCategories: Category[]; items: SupplierCatalogueRow[]; pendingPriceLists: number
+  /** v6 (C5): whether this supplier has offered the practice a licence to show its product images, and its state. */
+  imageLicence?: 'offered' | 'active' | 'withdrawn' | 'expired'
+}
 
 /** This supplier's own items and prices at each practice account. Never another supplier's prices. */
 export async function catalogue(): Promise<SupplierAccountView[]> {
   const { user } = await requireSupplier('view_orders')
   const { accounts } = await ownOrders(user)
-  const [products, proposals] = await Promise.all([db.products.toArray(), db.priceProposals.where('supplierOrgId').equals(user.supplierOrgId).toArray()])
+  const [products, proposals, sources, licences] = await Promise.all([db.products.toArray(), db.priceProposals.where('supplierOrgId').equals(user.supplierOrgId).toArray(), db.dataSources.toArray(), db.imageLicences.toArray()])
   const out: SupplierAccountView[] = []
   for (const a of accounts) {
     const items = await db.supplierItems.where('supplierId').equals(a.supplierId).toArray()
     out.push({
       accountId: a.id, practiceName: PRACTICE_NAME, accountNumber: a.accountNumber, noSubstituteCategories: a.noSubstituteCategories,
       pendingPriceLists: proposals.filter((p) => p.supplierId === a.supplierId && p.status === 'pending').length,
-      items: items.map((i) => ({ supplierItemId: i.id, sku: i.sku, name: products.find((p) => p.id === i.productId)?.name ?? '', packQty: i.packQty, pricePence: i.pricePence, inStock: i.inStock !== false, leadTimeDays: i.leadTimeDays, stockConfirmed: stockConfirmed(i, a), stockUpdatedAt: i.stockUpdatedAt })),
+      items: items.map((i) => ({
+        supplierItemId: i.id, sku: i.sku, name: products.find((p) => p.id === i.productId)?.name ?? '', packQty: i.packQty, pricePence: i.pricePence, inStock: i.inStock !== false, leadTimeDays: i.leadTimeDays, stockConfirmed: stockConfirmed(i, a), stockUpdatedAt: i.stockUpdatedAt,
+        manufacturerRef: i.manufacturerRef, gtin14: i.gtin14, unitsPerPack: i.unitsPerPack, packDescription: i.packDescription, listPricePence: i.listPricePence, demo: !!i.demo || i.priceSource === 'demo',
+      })),
+      imageLicence: (() => {
+        const lic = sources.filter((s) => s.supplierId === a.supplierId && s.imageLicenceId).map((s) => licences.find((l) => l.id === s.imageLicenceId)).find(Boolean)
+        return lic ? (lic.status === 'waiting_for_rohit' ? 'offered' : lic.status) : undefined
+      })(),
     })
   }
   return out
@@ -394,6 +422,29 @@ export async function supplierHome(): Promise<SupplierHome> {
   }
 }
 
+/**
+ * v6 (C5): a supplier offers the practice a licence to show its own product images in the app. It is recorded as an
+ * image licence and a data source, both waiting: nothing shows until a practice owner approves the source.
+ */
+export async function offerImageLicence(input: { attributionText: string; brands: string[]; expiresAt?: string; terms: string }) {
+  return tx(async () => {
+    const { user, account } = await requireSupplier('manage_catalogue')
+    if (!account) throw new Error('No practice account')
+    if (!input.attributionText.trim() || !input.terms.trim()) throw new Error('Say how images should be credited and what the practice may do with them')
+    const org = await db.supplierOrgs.get(user.supplierOrgId)
+    const at = nowIso()
+    const lic = { id: uid(), grantor: org?.name ?? 'Supplier', scope: { practiceOnly: true, brands: input.brands }, evidence: { note: `Offered through the supplier portal by ${user.name}, ${at.slice(0, 10)}: "${input.terms.trim()}"` }, attributionText: input.attributionText.trim(), expiresAt: input.expiresAt, status: 'offered' as const, addedBy: user.id, addedAt: at }
+    await write('imageLicences', lic)
+    await write('dataSources', {
+      id: uid(), practiceId: PRACTICE_ID, kind: 'licensed_feed', supplierId: account.supplierId, name: `${org?.name ?? 'Supplier'}: product images`, owner: org?.name ?? 'Supplier',
+      permission: `Offered through the supplier portal, ${at.slice(0, 10)}`, permittedUses: ['Show product images in this practice\'s stock app, with credit'], attribution: lic.attributionText,
+      imageLicenceId: lic.id, expiresAt: input.expiresAt, status: 'waiting_approval', priceFreshDays: 0, createdBy: user.id, createdAt: at, ...(org?.name?.includes('(demo)') ? { demo: true } : {}),
+    })
+    await audit(user, 'image_licence_offered', 'image_licence', lic.id, `${input.brands.join(', ')} · ${lic.attributionText}`)
+    return lic
+  })
+}
+
 /** Who is signed in to the portal (the demo switcher). */
 export async function portalUser(): Promise<{ id: string; name: string; role: string; orgName: string } | undefined> {
   const p = await currentPrincipal()
@@ -404,5 +455,10 @@ export async function portalUser(): Promise<{ id: string; name: string; role: st
 /** For the supplier's catalogue screen: a CSV template of their own items at this practice. */
 export async function priceListCsvTemplate(): Promise<string> {
   const views = await catalogue()
-  return ['sku,name,pack_qty,price', ...views.flatMap((v) => v.items.map((i) => `${i.sku},"${i.name}",${i.packQty},${(i.pricePence / 100).toFixed(2)}`))].join('\n')
+  const items = new Map((await db.supplierItems.toArray()).map((i) => [i.id, i]))
+  // v6: the richer columns (manufacturer REF, GTIN of the pack sold, units per pack, pack description, list price).
+  return ['sku,name,pack_qty,price,manufacturer_ref,gtin,units_per_pack,pack_description,list_price', ...views.flatMap((v) => v.items.map((i) => {
+    const it = items.get(i.supplierItemId)
+    return `${i.sku},"${i.name}",${i.packQty},${(i.pricePence / 100).toFixed(2)},${it?.manufacturerRef ?? ''},${it?.gtin14 ?? ''},${it?.unitsPerPack ?? ''},"${it?.packDescription ?? ''}",${it?.listPricePence !== undefined ? (it.listPricePence / 100).toFixed(2) : ''}`
+  }))].join('\n')
 }

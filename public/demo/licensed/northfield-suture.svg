@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Northfield (demo) suture pack, fictional licensed image">
+<rect width="128" height="128" rx="24" fill="#EEF2F7"/>
+<rect x="18" y="30" width="92" height="68" rx="6" fill="#FFFFFF" stroke="#B9C3D0"/>
+<rect x="18" y="30" width="92" height="16" rx="6" fill="#2F5E8F"/>
+<text x="24" y="42" font-family="Arial, sans-serif" font-size="9" font-weight="700" fill="#FFFFFF">NORTHFIELD (demo)</text>
+<path d="M34 78c10-18 26-18 34 0s24 18 30 0" fill="none" stroke="#6B4FA0" stroke-width="3" stroke-linecap="round"/>
+<path d="M30 70a10 10 0 0 1 12-6" fill="none" stroke="#4A4C55" stroke-width="2.5"/>
+<text x="24" y="94" font-family="Arial, sans-serif" font-size="7" fill="#4A4C55">PGA 4-0 · 3/8 RC 19mm</text>
+</svg>

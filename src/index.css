@@ -810,3 +810,45 @@ body:has(.action-bar:not(.inline)) .scan-fab, body:has(.v-backdrop) .scan-fab { 
 /* action bar: label first, the summary under it, so long amounts never squeeze the words */
 .action-main { flex-direction: column; align-items: flex-start !important; justify-content: center !important; gap: 2px; line-height: 1.2; text-align: left; padding: 10px 22px !important; }
 .action-sum { font-size: 0.95rem; }
+
+/* ---------- v6: branded catalogue (same tokens as v5; nothing new to check for contrast but the demo tag) ---------- */
+.demo-tag { display: inline-block; padding: 1px 8px; border-radius: var(--pill); background: var(--wait-soft); color: var(--wait-text); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.02em; vertical-align: middle; }
+.unit-price { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 2px; min-width: 0; }
+.unit-price b { font-size: 1rem; white-space: nowrap; }
+.unit-price small { color: var(--muted); font-size: 0.82rem; }
+.unit-price small.stale { color: var(--wait-text); font-weight: 700; }
+.variant-text .unit-price { align-items: flex-start; text-align: left; }
+.pic-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: center; flex: none; }
+.pic-label { position: absolute; left: 6px; bottom: 6px; padding: 1px 7px; border-radius: var(--pill); background: rgba(255, 255, 255, 0.92); color: var(--muted); font-size: 0.72rem; font-weight: 800; }
+.pic-credit, .pic-source { color: var(--muted); font-size: 0.86rem; margin: 6px 0 0; text-align: center; }
+.stock-dots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.stock-dots .dot { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.86rem; }
+.stock-dots .dot i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line-strong); }
+.stock-dots .dot.on i { background: var(--go); border-color: var(--go); }
+.stock-dots .dot.on { color: var(--ink); }
+.variant-list { display: grid; gap: 10px; margin: 12px 0; }
+.variant-card { display: flex; gap: 14px; align-items: flex-start; width: 100%; min-height: 96px; padding: 14px; background: var(--card); border: 2px solid var(--line); border-radius: var(--radius); text-align: left; color: var(--ink); font-weight: 400; transition: transform var(--t-fast) var(--ease); }
+.variant-card.on { border-color: var(--brand); background: var(--brand-soft); }
+.variant-card:active { transform: scale(0.99); }
+.variant-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.variant-text b { font-size: 1.1rem; } .variant-text > small { color: var(--muted); }
+.product-hero { display: flex; flex-direction: column; align-items: center; margin: 8px 0 14px; }
+.kv { display: grid; gap: 0; margin: 10px 0; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.kv > div { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.kv > div:last-child { border-bottom: 0; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; font-weight: 700; text-align: right; word-break: break-all; }
+.kv select { min-height: 48px; max-width: 52vw; }
+.kv.report dd { font-size: 1.15rem; }
+.s-note.left { justify-content: flex-start; text-align: left; }
+.link-btn.left { display: block; text-align: left; padding-left: 0; }
+.reasons { margin: 6px 0 12px; padding-left: 22px; } .reasons li { margin: 4px 0; }
+.table-scroll { overflow-x: auto; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); }
+.preview-table { width: 100%; font-size: 0.9rem; border-collapse: collapse; }
+.preview-table th, .preview-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.file-btn { display: flex; align-items: center; justify-content: center; min-height: 64px; }
+.s-h2 .count { color: var(--muted); font-weight: 600; font-size: 0.9em; }
+.field { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; font-weight: 700; }
+.field input { min-height: 56px; font-weight: 400; }
+.sup-codes { display: block; color: var(--muted); }
+.v6-instead { margin: 4px 0 0; color: var(--brand-deep); font-weight: 700; }
+.offer-row { align-items: flex-start; }
