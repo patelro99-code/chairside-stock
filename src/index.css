@@ -414,3 +414,13 @@ html.glove .bottomnav a { font-size: 0.8rem; }
   .desk-tabs button { white-space: nowrap; min-height: 48px; }
   .desk-tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 }
+
+/* v3: Tomorrow's list */
+.s-card.alarm { background: #fdecec; color: #7d1418; border: 2px solid #e5a3a6; margin: 4px 0 14px; }
+.alarm-head { display: flex; gap: 12px; align-items: flex-start; }
+.alarm-head svg { color: var(--bad); flex: none; margin-top: 2px; }
+.alarm-head b { font-size: 1.15rem; color: #9b1c22; line-height: 1.35; }
+.alarm-line { margin: 10px 0 0 42px; display: flex; gap: 6px; align-items: center; }
+.s-card.alarm button.xl { margin-top: 14px; }
+.pick-row.picked { background: var(--brand-soft); }
+.pick-row.picked svg { color: var(--ok, #12805c); }

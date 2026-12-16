@@ -158,7 +158,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 5
+export const SEED_VERSION = 6
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -243,6 +243,9 @@ export async function seedDemo(force = false) {
       { id: 'a3', siteId: 'site-n', date: isoIn(1), treatment: 'Surgical extraction' },
       { id: 'a4', siteId: 'site-s', date: isoIn(2), treatment: 'Implant placement' },
       { id: 'a5', siteId: 'site-s', date: isoIn(2), treatment: 'Bone graft' },
+      // v6: two more implant placements tomorrow, so Northgate is one healing abutment short (Tomorrow's list demo)
+      { id: 'a6', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement', clinicianId: 'u-assoc' },
+      { id: 'a7', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement', clinicianId: 'u-assoc' },
     ]
     await db.appointments.bulkAdd(appts)
     await db.meta.put({ key: 'seeded', value: SEED_VERSION })
@@ -315,12 +318,5 @@ async function seedWorkflow(pidOf: (name: string) => string, items: SupplierItem
   ])
 }
 
-/** Kit needed per treatment type, for the evening-before surgical kit check. */
-export const KIT_BY_TREATMENT: Record<string, { match: string; perCase: number }[]> = {
-  'Implant placement': [
-    { match: 'implant drill kit', perCase: 1 }, { match: 'healing abutment', perCase: 1 },
-    { match: 'collagen membrane', perCase: 1 }, { match: 'sutures', perCase: 1 }, { match: 'sterile surgical drapes', perCase: 1 },
-  ],
-  'Surgical extraction': [{ match: 'sutures', perCase: 1 }, { match: 'articaine', perCase: 1 }],
-  'Bone graft': [{ match: 'xenograft', perCase: 1 }, { match: 'collagen membrane', perCase: 1 }, { match: 'sutures', perCase: 1 }],
-}
+// Kits now live in kits.ts; re-exported here so older imports keep working.
+export { KIT_BY_TREATMENT } from './kits'

@@ -177,6 +177,10 @@ export interface PurchaseOrder {
   receivedAt?: string
   closedAt?: string
   expectedBy?: string
+  /** Needed for a booked appointment: chase it, and the supplier sees it flagged. */
+  urgent?: boolean
+  /** ISO date the stock is needed by (the appointment date). */
+  neededBy?: string
   history: { at: string; userId: string; from: POStatus | null; to: POStatus; note?: string }[]
   /** Optimistic-concurrency version, bumped on every write. */
   version: number

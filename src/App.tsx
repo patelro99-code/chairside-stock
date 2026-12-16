@@ -29,6 +29,7 @@ import { ScanPage } from './simple/Scan'
 import { Approve, RunningLow, Spend } from './simple/Manager'
 import { InvoicesToPay } from './simple/Invoices'
 import { Desk } from './simple/Desk'
+import { TomorrowPage } from './simple/Tomorrow'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
@@ -154,6 +155,7 @@ function Shell() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/scan" element={<ScanPage />} />
+          <Route path="/tomorrow" element={<TomorrowPage />} />
           <Route path="/request" element={<RequestPage />} />
           <Route path="/my-requests" element={<MyRequests />} />
           <Route path="/requests" element={<RequestsQueue />} />

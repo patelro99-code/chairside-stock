@@ -3,7 +3,7 @@
 
 import { db, nowIso, uid } from './db'
 import { assertTransition, PO_FLOW, PO_OPEN, PO_RECEIVABLE } from './machine'
-import { approvalRoute, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
+import { approvalRoute, bestAndFastest, compareOffers, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
 import { audit, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
 import { deriveLevels, descendants, sitePositions, daysUntil, type Position } from './stock'
 import { emailAdapter } from './integrations'
@@ -180,6 +180,39 @@ export async function setDraftLine(siteId: string, supplierItemId: string, packs
     await write('pos', next)
     await audit(u, 'po_line_set', 'purchase_order', next.id, `${item.sku} x${packs}`)
     return next
+  })
+}
+
+/**
+ * Tomorrow's list: put the fastest in-stock offer for each short item on a draft order and mark that order
+ * urgent with the date it is needed by. Lines go through setDraftLine(), so the usual one-draft-per-supplier
+ * and no-duplicates rules hold. Nothing is sent: the order still needs approving.
+ */
+export async function orderFastest(siteId: string, needs: { productIds: string[]; units: number }[], neededBy: string) {
+  await requireUser('draft_order')
+  return tx(async () => {
+    const [items, suppliers, ticked] = await Promise.all([db.supplierItems.toArray(), db.suppliers.toArray(), tickedSupplierIds()])
+    const poIds = new Set<string>()
+    const unsourced: string[] = []
+    for (const n of needs) {
+      const offers = n.productIds.flatMap((pid) => compareOffers(pid, n.units, items, suppliers, ticked)).filter((o) => o.inStock)
+      const fastest = bestAndFastest(offers).fastest
+      if (!fastest) { unsourced.push(n.productIds[0]); continue }
+      const existing = (await db.pos.where('status').equals('draft').toArray()).find((p) => p.siteId === siteId && p.supplierId === fastest.supplier.id)
+      const have = existing?.lines.find((l) => l.supplierItemId === fastest.item.id)?.packs ?? 0
+      const po = await setDraftLine(siteId, fastest.item.id, Math.max(have, fastest.packs))
+      poIds.add(po.id)
+    }
+    const u = await requireUser('draft_order')
+    const out = []
+    for (const id of poIds) {
+      const po = await loadPO(id)
+      const next = { ...po, urgent: true, neededBy: po.neededBy && po.neededBy < neededBy ? po.neededBy : neededBy, version: po.version + 1 }
+      await write('pos', next)
+      await audit(u, 'po_marked_urgent', 'purchase_order', id, `${po.ref}: needed by ${neededBy}`)
+      out.push(next)
+    }
+    return { orders: out, unsourced }
   })
 }
 

@@ -213,3 +213,11 @@ export async function upsertLocation(l: Location) {
 export async function upsertRule(r: StockLevelRule) {
   const u = await requireUser('edit_levels'); await write('rules', r); await audit(u, 'upsert', 'rule', r.id, `min ${r.min} max ${r.max}`)
 }
+
+/** Tomorrow's list: someone without ordering rights flags a shortfall for the practice manager. */
+export async function reportShortfall(siteId: string, date: string, summary: string) {
+  const u = await requireUser()
+  return tx(async () => {
+    await audit(u, 'shortfall_reported', 'appointment_day', `${siteId}:${date}`, summary)
+  })
+}
