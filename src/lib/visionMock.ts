@@ -21,7 +21,7 @@ export interface VisionAdapter {
 
 /** What a fixture says is really in a test photo, plus the conditions it was taken in. */
 export interface MockTruth {
-  items: { productId: string; packs: number; hidden?: boolean }[]
+  items: { productId: string; packs: number; hidden?: boolean; box?: { x: number; y: number; w: number; h: number } }[]
   personalData?: boolean
   /** 0 (perfect) to 1 (bad). Drives the stand-in's mistakes so the evaluation harness has something to measure. */
   difficulty?: number
@@ -63,7 +63,7 @@ export class MockVisionAdapter implements VisionAdapter {
       return {
         productId: c ? c.productId : null, name: c?.name ?? 'Unlabelled box', packsVisible: packs, hidden: !!t.hidden,
         confidence: Math.round(conf(t.hidden) * 100) / 100,
-        box: { x: Math.round(((i % 3) / 3 + 0.02) * 100) / 100, y: Math.round((Math.floor(i / 3) / Math.ceil(n / 3) + 0.04) * 100) / 100, w: 0.29, h: Math.round((0.9 / Math.ceil(n / 3)) * 100) / 100 },
+        box: t.box ?? { x: Math.round(((i % 3) / 3 + 0.02) * 100) / 100, y: Math.round((Math.floor(i / 3) / Math.ceil(n / 3) + 0.04) * 100) / 100, w: 0.29, h: Math.round((0.9 / Math.ceil(n / 3)) * 100) / 100 },
         labelLot: null, labelExpiry: null,
       }
     })

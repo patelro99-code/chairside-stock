@@ -174,12 +174,24 @@ export async function saveSettings(patch: Partial<Settings>) {
 
 // ---------- stock movements ----------
 
+async function siteIdOf(locationId: string): Promise<string> {
+  const byId = new Map((await db.locations.toArray()).map((l) => [l.id, l]))
+  let cur = byId.get(locationId)
+  while (cur && cur.kind !== 'site') cur = cur.parentId ? byId.get(cur.parentId) : undefined
+  return cur?.id ?? ''
+}
+
 export interface CountLine { productId: string; batchId?: string; qty: number }
 
-/** Save a stock-take for one shelf: one 'count' movement per line, grouped. */
-export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number) {
-  const u = await requireUser('stocktake')
-  const groupId = uid()
+/**
+ * Save a stock-take for one shelf: one 'count' movement per line, grouped.
+ * v4: opts.groupId groups the counts of a whole install (the install session id). An installer may save counts only
+ * with an active grant that has the opening_counts scope for the location's site.
+ */
+export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number, opts: { groupId?: string } = {}) {
+  const who = await currentPrincipal()
+  const u: { id: string } = who?.kind === 'installer' ? (await requireInstaller('opening_counts', await siteIdOf(locationId))).user : await requireUser('stocktake')
+  const groupId = opts.groupId ?? uid()
   const at = nowIso()
   return tx(async () => {
     for (const l of lines) {

@@ -516,3 +516,17 @@ html.glove .bottomnav a { font-size: 0.8rem; }
 .match { display: flex; gap: 14px; align-items: center; min-height: var(--xl); padding: 10px 14px; border-radius: 18px; border: 2px solid var(--line); background: var(--card); text-align: left; width: 100%; }
 .match img, .match .thumb { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: #e7eef5; flex: none; display: grid; place-items: center; }
 .usage-line { font-size: 1rem; }
+/* v4 milestone 6: capture and review */
+.warn-card { border-left: 6px solid #e0a100; background: #fff8e6; }
+.ok-text { color: #17603a; }
+.warn-text { color: #7a4b00; }
+.line-card { display: flex; flex-direction: column; gap: 8px; }
+.line-card.rejected { opacity: 0.55; }
+.line-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.line-head b { font-size: 1.1rem; }
+.line-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.line-actions button { flex: 1; min-height: 52px; }
+.lot-box { background: #f4f7fa; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.report-grid { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; font-size: 1.05rem; }
+.report-grid b { text-align: right; }
+.sticky-bottom { position: sticky; bottom: 84px; background: linear-gradient(transparent, var(--bg, #f6f7f9) 30%); padding-top: 16px; }

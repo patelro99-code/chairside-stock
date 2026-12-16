@@ -36,7 +36,7 @@ export function InstallHub() {
   const toast = useToast()
   const nav = useNavigate()
   const me = useLiveQuery(() => whoAmI(), [])
-  const v = useLiveQuery(() => installView().catch(() => undefined), [])
+  const v = useLiveQuery(async () => (await installView().catch(() => undefined)) ?? null, [])
   const [scan, setScan] = useState(false)
   const [bind, setBind] = useState<string>()
   if (v === undefined || !me) return null
@@ -134,7 +134,7 @@ function BindSheet({ code, sessionId, locations, siteId, onDone }: { code: strin
 export function InstallRoom() {
   const { id } = useParams()
   const toast = useToast()
-  const v = useLiveQuery(() => installView().catch(() => undefined), [])
+  const v = useLiveQuery(async () => (await installView().catch(() => undefined)) ?? null, [])
   if (!v || !id) return null
   const room = v.locations.find((l) => l.id === id)
   if (!room) return <div className="screen"><Title back="/install">Room</Title></div>
@@ -172,7 +172,7 @@ export function InstallRoom() {
 
 /** A printable sheet of unassigned labels (CSLOC: plus a 6-character code), drawn like the shelf labels. */
 export function InstallLabels() {
-  const v = useLiveQuery(() => installView().catch(() => undefined), [])
+  const v = useLiveQuery(async () => (await installView().catch(() => undefined)) ?? null, [])
   const [imgs, setImgs] = useState<Record<string, string>>({})
   const codes = v?.session.labels ?? []
   useEffect(() => {

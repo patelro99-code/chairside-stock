@@ -41,6 +41,8 @@ export interface Product {
   trackBatch: boolean
   coshh?: { hazardous: boolean; sdsUrl?: string; notes?: string }
   archived?: boolean
+  /** v4: added during an install ("New item"). A manager checks the details and suppliers before ordering it. */
+  draft?: boolean
 }
 
 export interface Supplier {
@@ -459,6 +461,8 @@ export interface Appointment {
 export interface Photo {
   id: string
   blob: Blob
+  /** v4 capture photos also keep the prepared JPEG bytes, so a check can be retried offline-first without re-reading the Blob. */
+  bytes?: ArrayBuffer
   takenAt: string
 }
 

@@ -15,7 +15,7 @@ import { Stepper } from '../simple/Levels'
 export function SetLevels() {
   const toast = useToast()
   const [chosenSite] = useSite()
-  const install = useLiveQuery(() => installView().catch(() => undefined), [])
+  const install = useLiveQuery(async () => (await installView().catch(() => undefined)) ?? null, [])
   const siteId = install?.session.siteId ?? chosenSite
   const order = useLiveQuery(() => siteCupboards(siteId).catch(() => []), [siteId])
   const [cIdx, setCIdx] = useState(0)

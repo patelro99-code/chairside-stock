@@ -20,7 +20,8 @@ import {
   forProvider, parseIdentify, parseShelf, MAX_CANDIDATES,
   type IdentifyResult, type Parsed, type ShelfResult, type VisionCandidate,
 } from './visionSchema'
-import { MockVisionAdapter, type VisionAdapter, type VisionImage, type VisionOp } from './visionMock'
+import { MockVisionAdapter, type MockTruth, type VisionAdapter, type VisionImage, type VisionOp } from './visionMock'
+import demoManifest from './visionDemo.json'
 import type { Location, VisionUsage } from './types'
 
 export * from './visionSchema'
@@ -69,8 +70,15 @@ let override: VisionAdapter | undefined
 /** Tests and the evaluation harness swap the adapter. */
 export function setVisionAdapter(a: VisionAdapter | undefined) { override = a }
 export function activeAdapter(): VisionAdapter {
-  return override ?? (supabase ? new HttpVisionAdapter() : new MockVisionAdapter())
+  return override ?? (supabase ? new HttpVisionAdapter() : new MockVisionAdapter(DEMO_MANIFEST))
 }
+type DemoEntry = MockTruth & { file: string; kind: 'shelf' | 'identify'; label: string }
+const DEMO_MANIFEST = demoManifest as Record<string, DemoEntry>
+/** Sample photos for trying photo checks in the demo without a camera (public/demo, made by scripts/vision-eval/make-demo-photos.mjs). */
+export function demoSamples(kind: 'shelf' | 'identify'): { url: string; label: string }[] {
+  return Object.values(DEMO_MANIFEST).filter((e) => e.kind === kind).map((e) => ({ url: `/demo/${e.file}`, label: e.label }))
+}
+
 /** True when answers come from the demo stand-in. The UI says "AI photo checks are off in this demo" then. */
 export const isSimulated = () => activeAdapter().name === 'mock'
 export const DEMO_NOTE = 'AI photo checks are off in this demo. These suggestions are made up for practice.'
@@ -130,6 +138,9 @@ export async function runVision(op: VisionOp, image: VisionImage, candidates: Vi
  * then the rest of its room, then the rest of the site. Never the whole catalogue.
  * The demo hint (expected packs) is only used by the stand-in and stripped before any real call.
  */
+/** How many candidates a place with no history gets. */
+export const PAD_TO = 30
+
 export async function candidatesForLocation(locationId: string, max = MAX_CANDIDATES): Promise<VisionCandidate[]> {
   const locations = await db.locations.toArray()
   const byId = new Map(locations.map((l) => [l.id, l]))
@@ -151,7 +162,15 @@ export async function candidatesForLocation(locationId: string, max = MAX_CANDID
   const pById = new Map(products.map((p) => [p.id, p]))
   // Site-wide products only pad the list when the place and its room hold fewer than 12.
   const near = [...score.values()].filter((v) => v >= 1.5).length
-  const entries = [...score.entries()].filter(([, v]) => near < 12 || v >= 1.5)
+  let entries = [...score.entries()].filter(([, v]) => near < 12 || v >= 1.5)
+  // A new practice (or a new site) holds nothing yet: pad with what the practice keeps elsewhere, then the catalogue,
+  // up to PAD_TO. Real catalogues run to thousands of lines, so this never sends the whole list.
+  if (entries.length < 12) {
+    const have = new Set(entries.map(([pid]) => pid))
+    const elsewhere = new Set([...rules.map((r) => r.productId), ...[...levels.entries()].filter(([, q]) => q > 0).map(([k]) => k.split('|')[1])])
+    const pad = products.filter((p) => !p.archived && !have.has(p.id)).sort((a, b) => Number(elsewhere.has(b.id)) - Number(elsewhere.has(a.id)) || a.id.localeCompare(b.id, 'en', { numeric: true }))
+    entries = [...entries, ...pad.slice(0, Math.max(0, PAD_TO - entries.length)).map((p) => [p.id, elsewhere.has(p.id) ? 0.5 : 0.1] as [string, number])]
+  }
   return entries.sort((a, b) => b[1] - a[1]).map(([pid]) => pById.get(pid)).filter((p) => p && !p.archived).slice(0, max)
     .map((p) => ({ productId: p!.id, name: p!.name, brand: p!.brand, unit: p!.unit, unitsPerPack: 1, category: p!.category, hintPacks: hint.get(p!.id) }))
 }
