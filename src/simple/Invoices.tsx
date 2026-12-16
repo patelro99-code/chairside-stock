@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { owedAfterCredits, payInvoice } from '../lib/finance'
+import { markPaidOffline, owedAfterCredits, payInvoice } from '../lib/finance'
 import { cue } from '../lib/feedback'
 import { useToast } from '../components/ui'
 import { BigTick, Empty, Icon, Problem, Title, money } from './kit'
@@ -21,6 +21,7 @@ function PayCard({ inv, supplier, onPaid, owed, credit }: { inv: Invoice; suppli
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const [card, setCard] = useState(false)
+  const [offline, setOffline] = useState(false)
   async function pay(method: 'bank_transfer' | 'card') {
     setBusy(true)
     try {
@@ -37,6 +38,17 @@ function PayCard({ inv, supplier, onPaid, owed, credit }: { inv: Invoice; suppli
       {inv.status === 'payment_failed' ? <Problem title="The last payment didn't go through.">You can try again. It will never pay twice.</Problem> : null}
       <button className="xl primary block" disabled={busy} onClick={() => pay(card ? 'card' : 'bank_transfer')}>Pay {money(owed)}{card ? ' by card' : ''}</button>
       <button className="link-btn" onClick={() => setCard((c) => !c)}>{card ? 'Pay by bank transfer instead' : 'Pay by card instead'}</button>
+      {inv.status === 'approved' && !offline ? <button className="link-btn" onClick={() => setOffline(true)}>Paid by Direct Debit or on account</button> : null}
+      {offline ? (
+        <div className="row" style={{ marginTop: 8 }}>
+          {(['direct_debit', 'on_account'] as const).map((m) => (
+            <button key={m} className="xl block" style={{ flex: 1 }} disabled={busy} onClick={async () => {
+              setBusy(true)
+              try { await markPaidOffline(inv.id, m); cue('ok'); onPaid() } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
+            }}>{m === 'direct_debit' ? 'Direct Debit' : 'On account'}</button>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }

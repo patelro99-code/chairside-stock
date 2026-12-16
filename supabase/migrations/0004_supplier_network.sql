@@ -64,7 +64,9 @@ alter table purchase_orders add constraint purchase_orders_status_check check (s
   'dispatched','part_received','received','closed','cancelled'));
 
 alter table supplier_items add column if not exists stock_updated_at timestamptz;
-alter table invoices add column if not exists lines jsonb;
+alter table invoices add column if not exists lines jsonb,
+  -- 'Paid by Direct Debit or on account': closed without the payment adapter
+  add column if not exists settled_offline jsonb;
 alter table email_dispatches add column if not exists channel text not null default 'email' check (channel in ('email', 'portal'));
 alter table audit_log add column if not exists actor_kind text not null default 'practice' check (actor_kind in ('practice', 'supplier'));
 

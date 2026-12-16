@@ -42,7 +42,7 @@ export const INVOICE_FLOW: Graph<InvoiceStatus> = {
   mismatch: ['matched', 'disputed', 'approved'], // approved = a manager overrides with a reason
   disputed: ['received'],
   matched: ['approved'],
-  approved: ['paying'],
+  approved: ['paying', 'paid'], // straight to paid = settled by Direct Debit or on account, outside the payment adapter
   paying: ['paid', 'payment_failed'],
   payment_failed: ['paying', 'approved'],
   paid: [],

@@ -5,7 +5,8 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
-import { approveInvoice, disputeInvoice, payInvoice, recordInvoice, rematch } from '../lib/finance'
+import { approveInvoice, disputeInvoice, markPaidOffline, payInvoice, recordInvoice, rematch } from '../lib/finance'
+import { loadFinanceExtras, parseStatementCsv, reconcileStatement, type Reconciliation } from '../lib/financeReports'
 import { paymentAdapter } from '../lib/integrations'
 import { formatGBP } from '../lib/stock'
 import { cue } from '../lib/feedback'
@@ -20,6 +21,9 @@ export function Finance() {
   const user = useUser()
   const canRecord = useCan('record_invoice'), canApprove = useCan('approve_invoice'), canPay = useCan('pay_invoice'), canView = useCan('view_spend')
   const [busy, setBusy] = useState(false)
+  const [stmt, setStmt] = useState({ supplierId: '', text: '' })
+  const [recon, setRecon] = useState<Reconciliation>()
+  const extras = useLiveQuery(() => loadFinanceExtras(), [])
   const [form, setForm] = useState({ poId: '', number: '', net: '', vat: '', due: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) })
   const data = useLiveQuery(async () => {
     const [invoices, payments, pos, suppliers, users] = await Promise.all([db.invoices.toArray(), db.payments.orderBy('at').reverse().toArray(), db.pos.toArray(), db.suppliers.toArray(), db.users.toArray()])
@@ -69,7 +73,14 @@ export function Finance() {
               const r = await payInvoice(inv.id, 'card')
               if (r.ok) { cue('ok'); toast(`Paid ${formatGBP(inv.totalPence)} by card (demo)`) } else { cue('error'); toast(`Payment failed: ${r.error}`) }
             })}>Pay by card</button>
+            <button className="small" disabled={busy || inv.approvedBy === user?.id} onClick={() => {
+              const how = prompt('Paid by Direct Debit (type DD) or on account (type A)? Add a reference after a space if you have one.', 'DD')
+              if (!how) return
+              const [kind, ...ref] = how.trim().split(/\s+/)
+              act(() => markPaidOffline(inv.id, /^a/i.test(kind) ? 'on_account' : 'direct_debit', ref.join(' ')), 'Closed as paid. Nothing was paid from the app.')
+            }}>Paid by Direct Debit or on account</button>
           </> : null}
+          {inv.settledOffline ? <span className="muted small-text">Settled {inv.settledOffline.method === 'direct_debit' ? 'by Direct Debit' : 'on account'}{inv.settledOffline.ref ? ` · ${inv.settledOffline.ref}` : ''}</span> : null}
         </div>
       </div>
     )
@@ -111,6 +122,49 @@ export function Finance() {
 
       <h2>Invoices</h2>
       <div className="card">{data.invoices.length ? data.invoices.map((i) => <Row key={i.id} inv={i} />) : <p className="muted">No invoices yet.</p>}</div>
+
+      {extras ? (
+        <>
+          <h2>Received, not invoiced</h2>
+          <div className="card" data-testid="grni">
+            {extras.grni.length ? (
+              <table className="small-text">
+                <thead><tr><th>Order</th><th>Supplier</th><th>Site</th><th>Delivered</th><th className="num">Value (ex VAT)</th></tr></thead>
+                <tbody>{extras.grni.map((g) => <tr key={g.poId}><td><Link to={`/po/${g.poId}`}>{g.ref}</Link></td><td>{data.suppliers.get(g.supplierId)?.name}</td><td>{extras.sites.get(g.siteId)?.name}</td><td>{g.receivedAt.slice(0, 10)}</td><td className="num">{formatGBP(g.valuePence)}</td></tr>)}</tbody>
+                <tfoot><tr><td colSpan={4} className="num"><b>Total</b></td><td className="num"><b>{formatGBP(extras.grni.reduce((s2, g) => s2 + g.valuePence, 0))}</b></td></tr></tfoot>
+              </table>
+            ) : <p className="muted">Every delivery has an invoice.</p>}
+          </div>
+
+          <h2>Check a supplier statement</h2>
+          <div className="card stack">
+            <select value={stmt.supplierId} onChange={(e) => { setStmt({ ...stmt, supplierId: e.target.value }); setRecon(undefined) }}>
+              <option value="">Which supplier?</option>
+              {[...data.suppliers.values()].filter((s2) => data.invoices.some((i) => i.supplierId === s2.id)).map((s2) => <option key={s2.id} value={s2.id}>{s2.name}</option>)}
+            </select>
+            <textarea rows={5} placeholder={'reference,amount\nNF-INV-1,267.98\nCN-1,-23.94'} value={stmt.text} onChange={(e) => setStmt({ ...stmt, text: e.target.value })} aria-label="Statement CSV" />
+            <button className="primary" disabled={!stmt.supplierId || !stmt.text.trim()} onClick={() => {
+              const { rows, errors } = parseStatementCsv(stmt.text)
+              if (errors.length && !rows.length) { cue('error'); toast(errors[0]); return }
+              setRecon(reconcileStatement(rows, extras.invoices.filter((i) => i.supplierId === stmt.supplierId), extras.credits.filter((c) => c.supplierId === stmt.supplierId)))
+            }}>Check the statement</button>
+            {recon ? (
+              <div className="small-text" data-testid="reconciliation">
+                <p><b>{recon.matched.length} match</b> · statement {formatGBP(recon.statementTotalPence)} · our books {formatGBP(recon.oursTotalPence)}</p>
+                {recon.amountDiffers.map((d) => <div key={d.ref} className="alert warn">{d.ref}: statement says {formatGBP(d.statementPence)}, we have {formatGBP(d.oursPence)}</div>)}
+                {recon.notInOurBooks.map((d) => <div key={d.ref} className="alert bad">{d.ref} ({formatGBP(d.amountPence)}) is on the statement but not in the app. Ask the supplier for a copy.</div>)}
+                {recon.notOnStatement.map((d) => <div key={d.ref} className="alert warn">{d.ref} ({formatGBP(d.amountPence)}) is in the app but not on the statement.</div>)}
+              </div>
+            ) : null}
+          </div>
+
+          <button onClick={() => {
+            const blob = new Blob([extras.csv()], { type: 'text/csv' })
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `bills-and-credits-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+          }}>Export bills and credit notes (CSV, cost centre per site)</button>
+        </>
+      ) : null}
 
       <h2>Payments ledger</h2>
       <div className="card">

@@ -254,6 +254,8 @@ export interface Invoice {
   matchNotes: string[]
   /** Line detail when the supplier sent it (portal invoices). Matched line by line. */
   lines?: InvoiceLine[]
+  /** Settled outside the payment adapter: the supplier collects by Direct Debit, or it goes on the monthly account. */
+  settledOffline?: { method: 'direct_debit' | 'on_account'; ref?: string; at: string; by: string }
   approvedBy?: string
   approvedAt?: string
   createdBy: string
