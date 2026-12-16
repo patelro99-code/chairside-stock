@@ -215,6 +215,8 @@ export interface Position {
   /** Units to order now (0 when on hand + on order is at or above the reorder point). */
   toOrder: number
   belowMin: boolean
+  /** v4: no rule and no learned level yet. Never reorders from the global defaults. */
+  learning?: boolean
 }
 
 export interface OpenPOLine { productId: string; units: number; receivedUnits: number }
@@ -233,6 +235,12 @@ export function sitePositions(args: {
   defaults: { min: number; max: number }
   /** Products stocked at the site with no rule get the defaults. */
   stockedProductIds?: string[]
+  /**
+   * v4: what an unruled stocked product gets. 'defaults' (the original behaviour) uses the global min and max;
+   * 'learning' marks it as learning: it shows in positions but never orders from the defaults, which suit gloves,
+   * not implants or emergency drugs.
+   */
+  unruled?: 'defaults' | 'learning'
   today?: Date
 }): Position[] {
   const unusable = new Set(args.batches.filter((b) => b.quarantined || b.recalled || (b.expiry && daysUntil(b.expiry, args.today) < 0)).map((b) => b.id))
@@ -250,11 +258,15 @@ export function sitePositions(args: {
     const cur = limits.get(r.productId) ?? { min: 0, max: 0 }
     limits.set(r.productId, { min: cur.min + r.min, max: cur.max + r.max })
   }
-  for (const pid of args.stockedProductIds ?? []) if (!limits.has(pid)) limits.set(pid, args.defaults)
+  const learning = new Set<string>()
+  for (const pid of args.stockedProductIds ?? []) if (!limits.has(pid)) {
+    if (args.unruled === 'learning') { learning.add(pid); limits.set(pid, { min: 0, max: 0 }) } else limits.set(pid, args.defaults)
+  }
   const out: Position[] = []
   for (const [productId, lim] of limits) {
     const h = Math.max(0, onHand.get(productId) ?? 0)
     const o = onOrder.get(productId) ?? 0
+    if (learning.has(productId)) { out.push({ productId, onHand: h, onOrder: o, min: 0, max: 0, belowMin: false, toOrder: 0, learning: true }); continue }
     const belowMin = h + o < lim.min
     out.push({ productId, onHand: h, onOrder: o, min: lim.min, max: lim.max, belowMin, toOrder: belowMin ? Math.max(0, lim.max - h - o) : 0 })
   }

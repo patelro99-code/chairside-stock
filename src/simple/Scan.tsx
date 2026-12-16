@@ -18,6 +18,8 @@ import { locationPath, useToast } from '../components/ui'
 import { useSite } from '../components/workflow'
 import { BigTick, Icon, Problem, Title, firstName, plainIssue } from './kit'
 import type { Batch, ChairsideRequest, Product } from '../lib/types'
+import { needsLevelPrompt } from '../lib/levels'
+import { LevelPromptSheet } from './Levels'
 
 interface Result {
   product: Product
@@ -39,6 +41,7 @@ export function ScanPage() {
   const [unknown, setUnknown] = useState(false)
   const [busy, setBusy] = useState(false)
   const [count, setCount] = useState(0)
+  const [ask, setAsk] = useState<{ productId: string; name: string; locationId?: string }>()
   const site = useLiveQuery(() => db.locations.get(siteId), [siteId])
 
   async function onScan(code: string) {
@@ -85,6 +88,8 @@ export function ScanPage() {
       }
       cue('ok')
       setCount((c) => c + 1)
+      // v4 as you go: the first time an item with no level is used here, ask once how many to keep.
+      if (await needsLevelPrompt(siteId, res.product.id)) setAsk({ productId: res.product.id, name: res.product.name, locationId: res.locationId })
       setRes(undefined)
     } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
   }
@@ -123,6 +128,7 @@ export function ScanPage() {
           <button className="link-btn" onClick={() => setRes(undefined)}>Not using it</button>
         </div>
       )}
+      {ask ? <LevelPromptSheet siteId={siteId} productId={ask.productId} productName={ask.name} locationId={ask.locationId} onDone={() => setAsk(undefined)} /> : null}
       <div className="scan-more">
         <button className="link-btn" onClick={() => nav('/move')}><Icon name="move" size={22} /> Moving it to another room?</button>
       </div>

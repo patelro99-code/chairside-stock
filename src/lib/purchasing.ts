@@ -55,14 +55,27 @@ export async function positionsForSite(siteId: string): Promise<Position[]> {
   ])
   const siteIds = descendants(locations, siteId)
   const packQty = new Map(items.map((i) => [i.id, i.packQty]))
+  const levels = deriveLevels(movements)
   return sitePositions({
     siteLocationIds: siteIds,
-    levels: deriveLevels(movements),
+    levels,
     rules,
     batches,
     openLines: openLinesFor(pos, siteId, (id) => packQty.get(id) ?? 1),
     defaults: { min: settings.defaultMin, max: settings.defaultMax },
+    // v4: every product with stock or movements here in the last 90 days is considered; unruled ones are learning.
+    stockedProductIds: stockedAt(siteIds, levels, movements),
+    unruled: 'learning',
   })
+}
+
+/** Products with stock at these locations now, or any movement there in the last 90 days. */
+export function stockedAt(siteIds: Set<string>, levels: Map<string, number>, movements: Movement[], now = Date.now()): string[] {
+  const out = new Set<string>()
+  for (const [k, q] of levels) { const [loc, pid] = k.split('|'); if (q > 0 && siteIds.has(loc)) out.add(pid) }
+  const since = new Date(now - 90 * 86400000).toISOString()
+  for (const m of movements) if (m.at >= since && siteIds.has(m.locationId)) out.add(m.productId)
+  return [...out]
 }
 
 function totals(lines: OrderLine[], supplier: Supplier) {

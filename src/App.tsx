@@ -31,6 +31,7 @@ import { InvoicesToPay } from './simple/Invoices'
 import { Desk } from './simple/Desk'
 import { TomorrowPage } from './simple/Tomorrow'
 import { OwnerReports } from './simple/Owner'
+import { SetLevels } from './simple/Levels'
 import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
@@ -98,6 +99,7 @@ const MORE: MoreItem[] = [
   { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
   { to: '/owner', icon: 'pound', title: 'Owner reports', sub: 'Stock value, waste, cost per clinician', roles: BOSS },
   { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
+  { to: '/levels/start', icon: 'low', title: 'Set levels', sub: 'Cupboard by cupboard, one item at a time', roles: BOSS },
   { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
   { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
@@ -180,6 +182,7 @@ function ClinicShell() {
           <Route path="/scan" element={<ScanPage />} />
           <Route path="/tomorrow" element={<TomorrowPage />} />
           <Route path="/owner" element={<OwnerReports />} />
+          <Route path="/levels/start" element={<SetLevels />} />
           <Route path="/request" element={<RequestPage />} />
           <Route path="/my-requests" element={<MyRequests />} />
           <Route path="/requests" element={<RequestsQueue />} />
