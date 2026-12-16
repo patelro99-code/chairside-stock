@@ -1,0 +1,12 @@
+{
+  "id": "msg_fixture_shelf_01",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "stop_reason": "end_turn",
+  "content": [
+    { "type": "thinking", "thinking": "" },
+    { "type": "text", "text": "{\"items\":[{\"productId\":\"prod-1\",\"name\":\"Nitrile exam gloves M\",\"packsVisible\":4,\"hidden\":false,\"confidence\":0.91,\"box\":{\"x\":0.05,\"y\":0.1,\"w\":0.3,\"h\":0.4},\"labelLot\":null,\"labelExpiry\":null},{\"productId\":\"prod-3\",\"name\":\"Type IIR face masks\",\"packsVisible\":2,\"hidden\":true,\"confidence\":0.8,\"box\":{\"x\":0.4,\"y\":0.1,\"w\":0.3,\"h\":0.4},\"labelLot\":null,\"labelExpiry\":null},{\"productId\":null,\"name\":\"Unlabelled white box\",\"packsVisible\":1,\"hidden\":false,\"confidence\":0.4,\"box\":null,\"labelLot\":null,\"labelExpiry\":null}],\"personalData\":false,\"quality\":\"ok\"}" }
+  ],
+  "usage": { "input_tokens": 1650, "output_tokens": 210 }
+}

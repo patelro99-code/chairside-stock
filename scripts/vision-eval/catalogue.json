@@ -1,0 +1,386 @@
+[
+ {
+  "productId": "prod-1",
+  "name": "Nitrile exam gloves M",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 100",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-2",
+  "name": "Nitrile exam gloves S",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 100",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-3",
+  "name": "Type IIR face masks",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 50",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-4",
+  "name": "Patient bibs",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 500",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-5",
+  "name": "Saliva ejectors",
+  "brand": null,
+  "category": "consumable",
+  "unit": "bag of 100",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-6",
+  "name": "Cotton rolls No.2",
+  "brand": null,
+  "category": "consumable",
+  "unit": "bag of 500",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-7",
+  "name": "Universal composite A2",
+  "brand": "Generic",
+  "category": "consumable",
+  "unit": "syringe 4g",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-8",
+  "name": "Universal bond",
+  "brand": null,
+  "category": "consumable",
+  "unit": "bottle 5ml",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-9",
+  "name": "Articaine 4% 1:100k cartridges",
+  "brand": null,
+  "category": "medicine",
+  "unit": "box of 50",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-10",
+  "name": "Lidocaine 2% 1:80k cartridges",
+  "brand": null,
+  "category": "medicine",
+  "unit": "box of 50",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-11",
+  "name": "Alginate impression material",
+  "brand": null,
+  "category": "consumable",
+  "unit": "bag 500g",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-12",
+  "name": "Sterilisation pouches 90x230",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 200",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-13",
+  "name": "Surface disinfectant wipes",
+  "brand": null,
+  "category": "consumable",
+  "unit": "tub of 200",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-14",
+  "name": "Sutures 4-0 PTFE",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 12",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-15",
+  "name": "Sutures 5-0 resorbable",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 12",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-16",
+  "name": "Collagen membrane 25x30",
+  "brand": null,
+  "category": "biomaterial",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-17",
+  "name": "Xenograft granules 0.5g",
+  "brand": null,
+  "category": "biomaterial",
+  "unit": "vial",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-18",
+  "name": "BLX implant 4.0 x 10mm",
+  "brand": "Straumann",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-19",
+  "name": "BLX implant 4.5 x 12mm",
+  "brand": "Straumann",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-20",
+  "name": "NobelActive 4.3 x 11.5mm",
+  "brand": "Nobel Biocare",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-21",
+  "name": "TSIII 4.0 x 10mm",
+  "brand": "Osstem",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-22",
+  "name": "Healing abutment 4.5 x 3mm",
+  "brand": "Straumann",
+  "category": "component",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-23",
+  "name": "Cover screw",
+  "brand": "Osstem",
+  "category": "component",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-24",
+  "name": "Implant drill kit irrigation set",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 10",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-25",
+  "name": "Sterile surgical drapes",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 25",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-26",
+  "name": "Adrenaline 1:1000 1ml ampoule",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "pack of 10",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-27",
+  "name": "Glyceryl trinitrate spray",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-28",
+  "name": "Salbutamol inhaler 100mcg",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-29",
+  "name": "Midazolam oromucosal 10mg",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-30",
+  "name": "Glucagon injection kit",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-31",
+  "name": "Oxygen cylinder (CD)",
+  "brand": null,
+  "category": "emergency_kit",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-32",
+  "name": "Aspirin 300mg dispersible",
+  "brand": null,
+  "category": "emergency_drug",
+  "unit": "pack of 32",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-33",
+  "name": "Diamond bur FG round 012",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 5",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-34",
+  "name": "Tungsten carbide bur FG 330",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 5",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-35",
+  "name": "Surgical bur HP Lindemann",
+  "brand": null,
+  "category": "consumable",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-36",
+  "name": "NiTi rotary files 25/.06 21mm",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 6",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-37",
+  "name": "Paper points 25/.06",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 100",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-38",
+  "name": "Gutta percha points 25/.06",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 60",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-39",
+  "name": "Sodium hypochlorite 3% 500ml",
+  "brand": null,
+  "category": "consumable",
+  "unit": "bottle",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-40",
+  "name": "Rubber dam sheets medium",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 36",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-41",
+  "name": "FFP3 respirator masks",
+  "brand": null,
+  "category": "consumable",
+  "unit": "box of 20",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-42",
+  "name": "Disposable gowns",
+  "brand": null,
+  "category": "consumable",
+  "unit": "pack of 10",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-43",
+  "name": "Apex Tapered implant 4.0 x 10mm (demo)",
+  "brand": "Apex (demo)",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-44",
+  "name": "Apex Tapered implant 4.0 x 11.5mm (demo)",
+  "brand": "Apex (demo)",
+  "category": "implant",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-45",
+  "name": "Apex healing cap 4.0 x 4mm (demo)",
+  "brand": "Apex (demo)",
+  "category": "component",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-46",
+  "name": "Apex healing cap 4.0 x 5mm (demo)",
+  "brand": "Apex (demo)",
+  "category": "component",
+  "unit": "each",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-47",
+  "name": "Apex bovine bone granules 0.5g (demo)",
+  "brand": "Apex (demo)",
+  "category": "biomaterial",
+  "unit": "vial",
+  "unitsPerPack": 1
+ },
+ {
+  "productId": "prod-48",
+  "name": "Blue patient bibs 3-ply (demo)",
+  "brand": "Northfield (demo)",
+  "category": "consumable",
+  "unit": "pack of 500",
+  "unitsPerPack": 1
+ }
+]
