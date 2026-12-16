@@ -16,6 +16,7 @@ import { loadClinicExtras } from './data'
 import { StartChoice } from './Start'
 import { LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
+import { TodayFeed } from './Today'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -121,6 +122,7 @@ export function Home() {
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
       {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
       {role === 'nurse' ? <Link to="/scan" className="btn xl primary block hero-btn"><Icon name="scan" size={30} /> Scan</Link> : null}
+      {role === 'nurse' ? <TodayFeed siteId={siteId} /> : null}
       {role === 'nurse' ? <NurseHome siteId={siteId} /> : null}
       {role === 'nurse' ? <div style={{ height: 8 }} /> : null}
       <TodoList role={role} siteId={siteId} />

@@ -4,7 +4,7 @@
 import { db } from './db'
 import { buildPdf } from './podoc'
 import { catalogueUnitCost, costLayers, unitCost } from './ownerReports'
-import type { ChairsideRequest, Movement, PurchaseOrder, StocktakeSession } from './types'
+import type { AppointmentLog, ChairsideRequest, Movement, PurchaseOrder, StocktakeSession } from './types'
 
 export const median = (xs: number[]): number | undefined => {
   if (!xs.length) return undefined
@@ -86,3 +86,22 @@ export async function loadPilot() {
   const catalogue = catalogueUnitCost(items)
   return computePilot({ sessions, pos, movements, requests, cost: (p) => unitCost(p, layers, catalogue) })
 }
+
+// ---------- v5: effort per appointment ----------
+
+export interface EffortRow { discipline: string; appointments: number; medianSeconds?: number; medianTaps?: number; noChangeShare: number }
+
+/** Median seconds and taps from Done to the end of the end check, per discipline (end checks in the last 30 days). */
+export function appointmentEffort(logs: AppointmentLog[], now = Date.now()): EffortRow[] {
+  const recent = logs.filter((l) => l.kind === 'end_check' && !l.undoneAt && now - Date.parse(l.at) <= 30 * DAY)
+  const by = new Map<string, AppointmentLog[]>()
+  for (const l of recent) { const k = l.discipline ?? 'other'; by.set(k, [...(by.get(k) ?? []), l]) }
+  return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([discipline, ls]) => ({
+    discipline, appointments: ls.length,
+    medianSeconds: median(ls.filter((l) => l.seconds !== undefined).map((l) => l.seconds!)),
+    medianTaps: median(ls.filter((l) => l.taps !== undefined).map((l) => l.taps!)),
+    noChangeShare: Math.round((ls.filter((l) => l.outcome === 'no_changes').length / ls.length) * 100) / 100,
+  }))
+}
+
+export async function loadEffort() { return appointmentEffort(await db.appointmentLogs.toArray()) }

@@ -683,3 +683,23 @@ html.glove .v-chip { min-height: 56px; }
 .kit-lines .mode { font-weight: 800; color: var(--muted); }
 .kit-lines .mode.scan { color: var(--brand-deep); }
 .kit-edit-row { display: flex; align-items: center; gap: 10px; }
+
+/* v5 M3: Today and the end check */
+.today .appt { display: grid; gap: 12px; }
+.appt-head { display: flex; gap: 14px; align-items: center; }
+.appt-title h3 { margin: 0; font-size: var(--fs-l, 1.25rem); }
+.appt-title p { margin: 0; }
+.appt-time { font-weight: 700; color: var(--brand); }
+.appt-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.appt-actions .primary { flex: 1; }
+.appt.stage-logged { opacity: 0.86; }
+.end-rows, .end-trace { display: grid; gap: 10px; margin: 12px 0; }
+.end-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.end-row p { margin: 2px 0 0; }
+.end-row.trace { border: 2px solid var(--line-strong); border-radius: var(--radius); padding: 14px; }
+.end-row.trace.ok { border-color: var(--go); background: var(--go-soft); }
+.end-trace-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.end-search { display: grid; gap: 10px; margin-top: 10px; }
+.s-card.problem { border: 2px solid var(--bad); background: var(--bad-soft); color: var(--bad-text); }
+.s-card.warn-card { border: 2px solid var(--wait); background: var(--wait-soft); color: var(--wait-text); }
+.pilot-effort { margin-top: 14px; overflow-x: auto; }

@@ -552,6 +552,8 @@ export interface AppointmentLog {
   suggestedTreatment?: string | null
   confidence?: number
   chosenTreatment?: string
+  /** Set when a manager undid Done: the log stays as history but no longer counts. */
+  undoneAt?: string
 }
 
 /** One weekly check of a surgery's top-up shelf. */
@@ -719,7 +721,7 @@ export interface StocktakeSession {
 export interface AppNotification {
   id: string
   audience: string
-  kind: 'kit_drift' | 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
+  kind: 'recount' | 'kit_drift' | 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
   text: string
   poId?: string
   at: string
