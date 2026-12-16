@@ -8,23 +8,23 @@ type Slide = { icon: IconName; title: string; text: string }
 
 const SLIDES: Record<'nurse' | 'dentist' | 'manager' | 'finance', Slide[]> = {
   nurse: [
-    { icon: 'inbox', title: 'Requests come to you', text: 'When a dentist asks for something, it appears on your home screen and your phone buzzes. Tap it and it\'s yours.' },
-    { icon: 'scan', title: 'Scan, tick, done', text: 'Tap Scan and point at the box. A green tick means it\'s fine to use. If anything is wrong, we\'ll say so in red.' },
-    { icon: 'move', title: 'Moving stock? Scan it', text: 'Taking a box to another room? Use Move stock so the shelves stay right. Orders happen by themselves.' },
+    { icon: 'calendar', title: 'Today, one tap each', text: 'Each appointment has its kit. Tap Done when the patient leaves and the kit comes off stock. Nothing to write down per patient.' },
+    { icon: 'scan', title: 'Scan only what\'s traceable', text: 'Implants, bone and medicines get scanned. A green tick means it\'s fine to use. If anything is wrong, we say so in red.' },
+    { icon: 'box', title: 'Shelves top themselves up', text: 'Gloves, bibs and cups live on the top-up shelf. Once a week, a 30-second check keeps the numbers honest.' },
   ],
   dentist: [
-    { icon: 'plus', title: 'Ask without leaving the chair', text: 'Tap Request item and pick what you need. The nurses see it straight away.' },
+    { icon: 'plus', title: 'Pick it, send it', text: 'Browse by discipline or search, tap what you need, then one button sends the lot to the nurses.' },
     { icon: 'bolt', title: 'Patient in the chair?', text: 'Switch on "Patient in the chair" and your request goes to the top of the list.' },
-    { icon: 'list', title: 'See it coming', text: 'My requests shows who is bringing it, and tells you if it\'s out of stock.' },
+    { icon: 'list', title: 'Watch it arrive', text: 'Each request shows a live tracker: sent, nurse on it, brought. And it tells you if it\'s out of stock.' },
   ],
   manager: [
     { icon: 'check', title: 'Orders draft themselves', text: 'When stock runs low we find the best price and draft the order. You just approve it.' },
-    { icon: 'low', title: 'See what\'s running low', text: 'Running low shows what\'s below the level you keep, and whether it\'s already on its way.' },
+    { icon: 'truck', title: 'Track every order', text: 'Orders shows each delivery like a parcel tracker: sent, confirmed, on its way, delivered.' },
     { icon: 'pound', title: 'Keep an eye on spend', text: 'Spend shows this month at a glance. On a laptop you also get the detailed tables.' },
   ],
   finance: [
     { icon: 'bill', title: 'Invoices arrive checked', text: 'The practice manager checks each invoice against what was delivered before it reaches you.' },
-    { icon: 'pound', title: 'One tap to pay', text: 'Each invoice has one Pay button. A payment can never go through twice.' },
+    { icon: 'pound', title: 'Pay the matched ones together', text: 'Invoices that match their order and delivery can be paid in one go. A payment can never go through twice.' },
     { icon: 'shield', title: 'Every step is recorded', text: 'Who approved and who paid is logged and can\'t be changed. In this demo no money moves.' },
   ],
 }
@@ -41,9 +41,10 @@ export function Welcome({ role, onDone }: { role: Role; onDone: () => void }) {
   const last = i === slides.length - 1
   const finish = () => { setWelcomed(role, true); onDone() }
   return (
-    <div className="welcome" role="dialog" aria-label="Welcome">
+    <div className={`welcome w-${role === 'associate' ? 'dentist' : role}`} role="dialog" aria-label="Welcome">
       <button className="link-btn welcome-skip" onClick={finish}>Skip</button>
-      <div className="welcome-art" key={i}><Icon name={s.icon} size={72} /></div>
+      <div className="welcome-art" key={i}><Icon name={s.icon} size={80} /></div>
+      <p className="welcome-step">{i + 1} of {slides.length}</p>
       <h1>{s.title}</h1>
       <p>{s.text}</p>
       <div className="dots" aria-hidden="true">{slides.map((_, k) => <span key={k} className={k === i ? 'on' : ''} />)}</div>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Composite A2 pack (illustration)">
+<rect width="128" height="128" rx="24" fill="#F6F5F1"/>
+<path d="M22 40l18-14h64l-18 14z" fill="#E4E1D8"/>
+<path d="M86 40l18-14v68l-18 14z" fill="#D6D2C6"/>
+<rect x="22" y="40" width="64" height="68" rx="3" fill="#FFFFFF" stroke="#D6D2C6"/>
+<rect x="22" y="40" width="64" height="14" fill="#2BD9A0"/>
+<text x="27" y="70" font-family="Manrope, Arial, sans-serif" font-size="8.5" font-weight="800" fill="#14151A">Composite A2</text>
+<text x="27" y="82" font-family="Manrope, Arial, sans-serif" font-size="7" fill="#4A4C55">20 compules</text>
+<rect x="27" y="92" width="30" height="8" rx="2" fill="#14151A" opacity=".12"/>
+<path d="M92 66h26l-6 30h-14z" fill="#2BD9A0"/><rect x="96" y="56" width="18" height="12" rx="3" fill="#14151A"/>
+</svg>

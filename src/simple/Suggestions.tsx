@@ -7,7 +7,8 @@ import { db } from '../lib/db'
 import { acceptSuggestion, changeSuggestion, dismissSuggestion, levelsChangedThisWeek, openSuggestions, recomputeSuggestions, undoAutoChange } from '../lib/learning'
 import { plainName } from '../lib/forecast'
 import { cue } from '../lib/feedback'
-import { useToast, useUser } from '../components/ui'
+import { useCan, useToast, useUser } from '../components/ui'
+import { acceptKitSuggestion, dismissKitSuggestion, markKitSuggestionChanged, openKitSuggestions, recomputeKitSuggestions } from '../lib/kitLearning'
 import { Empty, Title, Todo } from './kit'
 import { Stepper } from './Levels'
 import type { LevelSuggestion } from '../lib/types'
@@ -102,6 +103,37 @@ export function LevelsPage() {
         ))}</div>
       ) : <Empty icon="check" title="No automatic changes">With "Change small amounts automatically" on in Settings, small changes show here with Undo.</Empty>}
       {!data.open.length ? <p className="s-note">No suggestions waiting. <Link to="/settings">Settings</Link></p> : null}
+    </div>
+  )
+}
+
+// ---------- v5: kit learning (A11: kits learn, a person decides) ----------
+
+/** One kit suggestion at a time for managers: Accept, Change or Not now. Never changes a kit by itself. */
+export function KitLearningCard({ siteIds }: { siteIds: string[] }) {
+  const toast = useToast()
+  const nav = useNavigate()
+  const canEdit = useCan('edit_kits')
+  useEffect(() => { if (canEdit && siteIds.length) recomputeKitSuggestions(siteIds).catch(() => undefined) }, [canEdit, siteIds.join(',')])
+  const data = useLiveQuery(async () => { const open = await openKitSuggestions(siteIds); return { s: open[0], n: open.length } }, [siteIds.join(',')])
+  if (!canEdit || !data?.s) return null
+  const { s } = data
+  const act = async (fn: () => Promise<unknown>, msg: string) => { try { await fn(); cue('ok'); toast(msg) } catch (e) { cue('error'); toast((e as Error).message) } }
+  const title = s.kind === 'per_case' ? 'A kit may need updating' : s.kind === 'review' ? 'Kits may be out of date' : 'Something to look at'
+  return (
+    <div className={`s-card ${s.kind === 'review' ? 'alarm' : 'changes'} kit-learning`} style={{ marginBottom: 14 }} data-testid="kit-learning">
+      <div className="alarm-head"><b>{title}{data.n > 1 ? ` (1 of ${data.n})` : ''}</b></div>
+      <p style={{ fontSize: '1.1rem', margin: '8px 0 12px' }}><b>{s.reason}</b></p>
+      {s.kind === 'review' ? <p className="muted">Most drift: {s.match}. {s.current}% of end checks said "No changes" this month.</p> : null}
+      {s.kind === 'per_case' ? (
+        <>
+          <button className="xl primary block" onClick={() => act(() => acceptKitSuggestion(s.id), 'Kit updated')}>Accept</button>
+          <button className="xl block" onClick={() => act(async () => { await markKitSuggestionChanged(s.id); nav(`/settings/kits?kit=${s.kitTemplateId}`) }, 'Change it your way')}>Change</button>
+        </>
+      ) : (
+        <button className="xl primary block" onClick={() => act(async () => { await markKitSuggestionChanged(s.id); nav(s.kitTemplateId ? `/settings/kits?kit=${s.kitTemplateId}` : '/settings/kits') }, 'Opening the kits')}>Review the kits</button>
+      )}
+      <button className="link-btn block" onClick={() => act(() => dismissKitSuggestion(s.id), 'OK, not now')}>Not now</button>
     </div>
   )
 }

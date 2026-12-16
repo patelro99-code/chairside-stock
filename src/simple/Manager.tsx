@@ -14,7 +14,26 @@ import { can } from '../lib/permissions'
 import { useToast, useUser } from '../components/ui'
 import { BigTick, Empty, Icon, Problem, Title, arrivalDay, money } from './kit'
 import { sitesFor, suggestions, type Suggestion } from './data'
-import type { Invoice } from '../lib/types'
+import type { Invoice, User } from '../lib/types'
+import { ActionBar, EmptyState } from '../ui/kit'
+import { BASKET_LIMIT_PENCE, approveBasket, basketSummary, pounds } from '../lib/feeds'
+
+/** Approve one suggested order and send it the way the supplier takes orders. Shared by the card and the basket. */
+export async function approveSuggestion(s: Suggestion): Promise<{ text: string; warning?: string }> {
+  const { supplier } = s
+  const lead = supplier.leadTimeDays ?? 2
+  let cur = s.po
+  if (cur.status === 'draft') cur = await submitPO(cur.id, cur.version)
+  if (cur.status === 'pending_approval') cur = await approvePO(cur.id, cur.version)
+  if (!supplier.orderEmail) return { text: `${supplier.name} takes orders on their website. Open the order for the list.` }
+  const r = await sendPO(cur.id)
+  if (r.ok && r.channel === 'portal') return { text: `Sent to ${shortName(supplier.name)}'s portal. They confirm a delivery date there.` }
+  if (r.ok) return { text: `Sent to ${supplier.name}. Arrives ${arrivalDay(lead)}.` }
+  return { text: 'Approved', warning: `The email to ${supplier.name} didn't go. Try again from the order.` }
+}
+
+/** Whether this person may sign off this order (over £2,500 goes to the owner). */
+const ownerOnly = (s: Suggestion, user?: User) => s.po.approvalRoute === 'owner' && !!user && !can(user.role, 'approve_order_high')
 
 function OrderCard({ s, onDone }: { s: Suggestion; onDone: (text: string) => void }) {
   const toast = useToast()
@@ -22,22 +41,15 @@ function OrderCard({ s, onDone }: { s: Suggestion; onDone: (text: string) => voi
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const { po, supplier } = s
-  const lead = supplier.leadTimeDays ?? 2
-  const needsOwner = po.approvalRoute === 'owner' && user && !can(user.role, 'approve_order_high')
+  const needsOwner = ownerOnly(s, user)
   const list = s.items.map((i) => `${i.name}${i.packs > 1 ? ` ×${i.packs}` : ''}`)
 
   async function approve() {
     setBusy(true)
     try {
-      let cur = po
-      if (cur.status === 'draft') cur = await submitPO(cur.id, cur.version)
-      if (cur.status === 'pending_approval') cur = await approvePO(cur.id, cur.version)
-      if (supplier.orderEmail) {
-        const r = await sendPO(cur.id)
-        if (r.ok && r.channel === 'portal') onDone(`Sent to ${shortName(supplier.name)}'s portal. They confirm a delivery date there.`)
-        else if (r.ok) onDone(`Sent to ${supplier.name}. Arrives ${arrivalDay(lead)}.`)
-        else { onDone('Approved'); toast(`The email to ${supplier.name} didn't go. Try again from the order.`) }
-      } else onDone(`${supplier.name} takes orders on their website. Open the order for the list.`)
+      const r = await approveSuggestion(s)
+      onDone(r.text)
+      if (r.warning) toast(r.warning)
       cue('ok')
     } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusy(false) }
   }
@@ -53,7 +65,7 @@ function OrderCard({ s, onDone }: { s: Suggestion; onDone: (text: string) => voi
   return (
     <div className="s-card suggest">
       <span className={`tag ${s.label === 'Best price' ? 'teal' : ''}`}><Icon name={s.label === 'Fastest' ? 'bolt' : 'sparkle'} size={18} /> {s.label}</span>
-      <p className="suggest-line"><b>{supplier.name}</b>, {money(po.totalPence)}, arrives {arrivalDay(lead)}</p>
+      <p className="suggest-line"><b>{supplier.name}</b>, {money(po.totalPence)}, arrives {arrivalDay(supplier.leadTimeDays ?? 2)}</p>
       <p className="suggest-items">{list.slice(0, 3).join(', ')}{list.length > 3 ? ` and ${list.length - 3} more` : ''} · {s.site}</p>
       {needsOwner ? <Problem title="This one is over £2,500, so the owner signs it off.">It's waiting in their list.</Problem> : (
         <button className="xl primary block" disabled={busy} onClick={approve}>Approve</button>
@@ -124,15 +136,29 @@ export function Approve() {
     const sName = new Map(suppliers.map((s) => [s.id, s.name]))
     return { list, checks: invoices.filter((i) => i.status === 'matched' || i.status === 'mismatch').map((i) => ({ inv: i, supplier: sName.get(i.supplierId) ?? '' })) }
   }, [user?.id])
+  const [busyAll, setBusyAll] = useState(false)
+  const toast = useToast()
   if (!data) return null
   const canInv = !!user && can(user.role, 'approve_invoice')
+  const basket = approveBasket(data.list.map((s) => ({ id: s.po.id, totalPence: s.po.totalPence, needsOwner: ownerOnly(s, user), s })))
+  async function approveAll() {
+    setBusyAll(true)
+    try {
+      for (const o of basket.under) {
+        const r = await approveSuggestion(o.s)
+        setDone((d) => [{ id: o.s.po.id, title: `Approved: ${o.s.supplier.name}, ${money(o.s.po.totalPence)}`, text: r.text }, ...d])
+        if (r.warning) toast(r.warning)
+      }
+      cue('ok')
+    } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusyAll(false) }
+  }
   const n = data.list.length + (canInv ? data.checks.length : 0) + (changes?.length ?? 0)
   return (
-    <div className="screen">
+    <div className={`screen${basket.under.length ? ' has-action' : ''}`}>
       <Title sub={n ? 'We compared prices for you. Check and approve.' : undefined}>Approve</Title>
       <ChangesCard changes={changes} />
       {!n && !done.length ? (
-        <Empty icon="check" title="All approved">When stock runs low, we draft the order at the best price and it appears here for you to approve.</Empty>
+        <EmptyState art="basket" title="All approved">When stock runs low, we draft the order at the best price and it appears here for you to approve.</EmptyState>
       ) : null}
       {done.length ? (
         <div className="s-list" style={{ marginBottom: 12 }}>
@@ -153,6 +179,15 @@ export function Approve() {
           <h2 className="s-h2">Invoices to check</h2>
           <div className="s-list">{data.checks.map((c) => <InvoiceCheck key={c.inv.id} inv={c.inv} supplier={c.supplier} />)}</div>
         </>
+      ) : null}
+      {basket.under.length ? (
+        <ActionBar
+          label={`Approve all under ${pounds(BASKET_LIMIT_PENCE)}`}
+          summary={basketSummary(basket.count, basket.totalPence)}
+          busy={busyAll}
+          onClick={approveAll}
+          secondary={basket.under.length < basket.count ? <p className="action-note" data-testid="basket-note">{basket.under.length} of {basket.count} are under {pounds(BASKET_LIMIT_PENCE)} ({pounds(basket.underPence)}). Check the rest one by one.</p> : null}
+        />
       ) : null}
     </div>
   )

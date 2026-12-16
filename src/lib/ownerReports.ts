@@ -5,6 +5,7 @@
 // is mostly what was bought last: units on hand are valued against the most recent deliveries first, then the
 // cheapest catalogue price for anything never received through the app.
 
+import { weeklySummary } from './feeds'
 import { db } from './db'
 import { deriveLevels } from './stock'
 import type { Appointment, ChairsideRequest, GoodsReceipt, ImplantRecord, Location, Movement, PurchaseOrder, SupplierItem, User } from './types'
@@ -173,5 +174,12 @@ export async function loadOwnerReports() {
     byClinician: costByClinician(lines),
     byProcedure: costByProcedure(lines, appointments),
     recharge: (month: string) => rechargeCsv(month, lines, users, (id) => pName.get(id) ?? id, cost),
+    week: weeklySummary({
+      now: new Date(),
+      orders: pos.filter((p) => !['draft', 'pending_approval', 'rejected', 'cancelled'].includes(p.status)).map((p) => ({ at: p.approvedAt ?? p.createdAt, totalPence: p.totalPence })),
+      waste: movements.filter((m) => m.type === 'waste' && m.qty < 0).map((m) => ({ at: m.at, valuePence: -m.qty * cost(m.productId) })),
+      done: appointments.filter((a) => a.status === 'done' && a.doneAt).map((a) => ({ at: a.doneAt! })),
+      checks: (await db.appointmentLogs.toArray()).filter((l) => l.kind === 'end_check' && !l.undoneAt).map((l) => ({ at: l.at, noChanges: l.outcome === 'no_changes' })),
+    }),
   }
 }

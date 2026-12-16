@@ -107,5 +107,21 @@
    }
   ],
   "difficulty": 0.3
+ },
+ "7754e14c4c9bcb43750f8f1ffeb7aeef34021a1fe31fb76f6a0eb1131ff95d5c": {
+  "file": "tray-1.jpg",
+  "kind": "tray",
+  "label": "A posterior filling tray",
+  "treatment": "Composite filling (posterior)",
+  "items": [],
+  "difficulty": 0.1
+ },
+ "6b70f0f0601693fbd39b67938f8c582195ed9d1d688ac5a23a1ac236f7b9605d": {
+  "file": "tray-2.jpg",
+  "kind": "tray",
+  "label": "An extraction tray",
+  "treatment": "Simple extraction",
+  "items": [],
+  "difficulty": 0.05
  }
 }

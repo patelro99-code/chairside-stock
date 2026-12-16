@@ -4,8 +4,9 @@ import { db, nowIso } from './db'
 import { gtinCheckDigit } from './gs1'
 import { PRACTICE_ID } from './repo'
 import { deliveryFor, vatOf } from './pricing'
+import { V5_PRODUCTS, seedChairside } from './seedChairside'
 import type {
-  AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser, InstallerUser, PracticeSetup,
+  UsageMode, AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser, InstallerUser, PracticeSetup,
   Appointment, Batch, Category, ChairsideRequest, EmailDispatch, Invoice, Location, Movement, OrderLine, Product, PurchaseOrder,
   StockLevelRule, Supplier, SupplierItem, User,
 } from './types'
@@ -63,20 +64,20 @@ const gtin = (n: number) => {
   return `${body}${gtinCheckDigit(body)}`.padStart(14, '0')
 }
 
-interface P { name: string; brand?: string; cat: Category; unit: string; batch?: boolean; coshh?: boolean; offers: [string, number, number][] }
+interface P { name: string; brand?: string; cat: Category; unit: string; batch?: boolean; coshh?: boolean; offers: [string, number, number][]; mode?: UsageMode; v5?: boolean; image?: string }
 // offers: [supplierId, price in pence per pack, pack qty in product units]
 const PRODUCTS: P[] = [
-  { name: 'Nitrile exam gloves M', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-dd', 410, 1], ['sup-ds', 349, 1], ['sup-wr', 435, 1], ['sup-vs', 329, 1], ['sup-tc', 379, 1], ['sup-nf', 399, 1]] },
-  { name: 'Nitrile exam gloves S', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-ds', 349, 1], ['sup-nf', 365, 1]] },
-  { name: 'Type IIR face masks', cat: 'consumable', unit: 'box of 50', offers: [['sup-hs', 310, 1], ['sup-dd', 269, 1], ['sup-ds', 255, 1], ['sup-dk', 240, 1], ['sup-vs', 235, 1]] },
-  { name: 'Patient bibs', cat: 'consumable', unit: 'pack of 500', offers: [['sup-hs', 1450, 1], ['sup-dk', 1190, 1], ['sup-ds', 1250, 1], ['sup-nf', 1150, 1]] },
-  { name: 'Saliva ejectors', cat: 'consumable', unit: 'bag of 100', offers: [['sup-ke', 360, 1], ['sup-ds', 330, 1], ['sup-wr', 375, 1], ['sup-op', 340, 1]] },
-  { name: 'Cotton rolls No.2', cat: 'consumable', unit: 'bag of 500', offers: [['sup-hs', 510, 1], ['sup-dd', 470, 1]] },
+  { name: 'Nitrile exam gloves M', mode: 'top_up', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-dd', 410, 1], ['sup-ds', 349, 1], ['sup-wr', 435, 1], ['sup-vs', 329, 1], ['sup-tc', 379, 1], ['sup-nf', 399, 1]] },
+  { name: 'Nitrile exam gloves S', mode: 'top_up', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-ds', 349, 1], ['sup-nf', 365, 1]] },
+  { name: 'Type IIR face masks', mode: 'top_up', cat: 'consumable', unit: 'box of 50', offers: [['sup-hs', 310, 1], ['sup-dd', 269, 1], ['sup-ds', 255, 1], ['sup-dk', 240, 1], ['sup-vs', 235, 1]] },
+  { name: 'Patient bibs', mode: 'top_up', cat: 'consumable', unit: 'pack of 500', offers: [['sup-hs', 1450, 1], ['sup-dk', 1190, 1], ['sup-ds', 1250, 1], ['sup-nf', 1150, 1]] },
+  { name: 'Saliva ejectors', mode: 'top_up', cat: 'consumable', unit: 'bag of 100', offers: [['sup-ke', 360, 1], ['sup-ds', 330, 1], ['sup-wr', 375, 1], ['sup-op', 340, 1]] },
+  { name: 'Cotton rolls No.2', mode: 'top_up', cat: 'consumable', unit: 'bag of 500', offers: [['sup-hs', 510, 1], ['sup-dd', 470, 1]] },
   { name: 'Universal composite A2', brand: 'Generic', cat: 'consumable', unit: 'syringe 4g', batch: true, offers: [['sup-hs', 2890, 1], ['sup-wr', 2750, 1], ['sup-ke', 2810, 1], ['sup-op', 2690, 1]] },
   { name: 'Universal bond', cat: 'consumable', unit: 'bottle 5ml', batch: true, coshh: true, offers: [['sup-hs', 6400, 1], ['sup-dd', 6150, 1]] },
   { name: 'Articaine 4% 1:100k cartridges', cat: 'medicine', unit: 'box of 50', batch: true, offers: [['sup-hs', 3950, 1], ['sup-ds', 3790, 1], ['sup-dd', 3850, 1]] },
   { name: 'Lidocaine 2% 1:80k cartridges', cat: 'medicine', unit: 'box of 50', batch: true, offers: [['sup-hs', 3100, 1], ['sup-ds', 2980, 1]] },
-  { name: 'Alginate impression material', cat: 'consumable', unit: 'bag 500g', batch: true, coshh: true, offers: [['sup-ke', 690, 1], ['sup-wr', 720, 1]] },
+  { name: 'Alginate impression material', mode: 'top_up', cat: 'consumable', unit: 'bag 500g', batch: true, coshh: true, offers: [['sup-ke', 690, 1], ['sup-wr', 720, 1]] },
   { name: 'Sterilisation pouches 90x230', cat: 'consumable', unit: 'box of 200', offers: [['sup-hs', 890, 1], ['sup-ds', 799, 1], ['sup-dk', 760, 1], ['sup-tc', 745, 1], ['sup-nf', 815, 1]] },
   { name: 'Surface disinfectant wipes', cat: 'consumable', unit: 'tub of 200', coshh: true, offers: [['sup-hs', 650, 1], ['sup-ke', 610, 1], ['sup-ds', 590, 1]] },
   { name: 'Sutures 4-0 PTFE', cat: 'consumable', unit: 'box of 12', batch: true, offers: [['sup-hs', 9800, 1], ['sup-dsi', 10400, 1], ['sup-tc', 9450, 1]] },
@@ -105,8 +106,8 @@ const PRODUCTS: P[] = [
   { name: 'NiTi rotary files 25/.06 21mm', cat: 'consumable', unit: 'pack of 6', batch: true, offers: [['sup-hs', 3950, 1], ['sup-dsi', 3800, 1], ['sup-ds', 3490, 1]] },
   { name: 'Paper points 25/.06', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 890, 1], ['sup-ke', 845, 1], ['sup-ds', 799, 1]] },
   { name: 'Gutta percha points 25/.06', cat: 'consumable', unit: 'box of 60', offers: [['sup-hs', 1050, 1], ['sup-ds', 960, 1], ['sup-dd', 995, 1]] },
-  { name: 'Sodium hypochlorite 3% 500ml', cat: 'consumable', unit: 'bottle', batch: true, coshh: true, offers: [['sup-hs', 720, 1], ['sup-ke', 690, 1], ['sup-op', 650, 1]] },
-  { name: 'Rubber dam sheets medium', cat: 'consumable', unit: 'box of 36', offers: [['sup-hs', 1190, 1], ['sup-ds', 1090, 1], ['sup-wr', 1150, 1]] },
+  { name: 'Sodium hypochlorite 3% 500ml', mode: 'top_up', cat: 'consumable', unit: 'bottle', batch: true, coshh: true, offers: [['sup-hs', 720, 1], ['sup-ke', 690, 1], ['sup-op', 650, 1]] },
+  { name: 'Rubber dam sheets medium', mode: 'top_up', cat: 'consumable', unit: 'box of 36', offers: [['sup-hs', 1190, 1], ['sup-ds', 1090, 1], ['sup-wr', 1150, 1]] },
   { name: 'FFP3 respirator masks', cat: 'consumable', unit: 'box of 20', offers: [['sup-hs', 3200, 1], ['sup-ds', 2850, 1], ['sup-dk', 2700, 1]] },
   { name: 'Disposable gowns', cat: 'consumable', unit: 'pack of 10', offers: [['sup-hs', 1650, 1], ['sup-ke', 1590, 1], ['sup-vs', 1450, 1], ['sup-nf', 1520, 1]] },
   // v3: fictional Apex products (implant, component, biomaterial), named so they match no surgical kit line.
@@ -117,6 +118,7 @@ const PRODUCTS: P[] = [
   { name: 'Apex bovine bone granules 0.5g (demo)', brand: 'Apex (demo)', cat: 'biomaterial', unit: 'vial', batch: true, offers: [['sup-ax', 8900, 1]] },
   // v3: Northfield's own alternative to the bibs, so a swap in the demo is a like-for-like one (40p more a pack).
   { name: 'Blue patient bibs 3-ply (demo)', brand: 'Northfield (demo)', cat: 'consumable', unit: 'pack of 500', offers: [['sup-nf', 1190, 1]] },
+  ...V5_PRODUCTS,
 ]
 
 // Demo supplier stock: a few lines out of stock or slow, to show the comparison doing its job.
@@ -200,7 +202,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 7
+export const SEED_VERSION = 8
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -230,6 +232,7 @@ export async function seedDemo(force = false) {
       products.push({
         id, practiceId: PRACTICE_ID, name: p.name, brand: p.brand, category: p.cat, gtin: gtin(i + 1), unit: p.unit,
         trackBatch: !!p.batch, coshh: p.coshh ? { hazardous: true, notes: 'See supplier safety data sheet' } : undefined,
+        ...(p.mode ? { usageMode: p.mode } : {}), ...(p.image ? { image: p.image } : {}),
       })
       p.offers.forEach(([sid, price, pack], j) => items.push({
         id: `si-${i + 1}-${j}`, productId: id, supplierId: sid, sku: `${sid.slice(4).toUpperCase()}-${1000 + i * 7 + j}`,
@@ -245,6 +248,8 @@ export async function seedDemo(force = false) {
         lots.push({ id: `b-${i + 1}-b`, productId: id, lot: `L${2600 + i}B`, expiry: isoIn(soon + 300), quarantined: false })
         batches.push(...lots)
       }
+      // v5 products get their shelves, levels and stock in seedChairside(), so nothing here changes for the older ones.
+      if (p.v5) return
       for (const site of ['site-n', 'site-s']) {
         const shelf = homeShelf(site, p, i)
         const implantish = p.cat === 'implant' || p.cat === 'component' || p.cat === 'biomaterial'
@@ -300,6 +305,8 @@ export async function seedDemo(force = false) {
       { id: 'a7', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement', clinicianId: 'u-assoc' },
     ]
     await db.appointments.bulkAdd(appts)
+    // v5 (seed 8): top-up shelves, the five disciplines' kit stock, kit templates and today's and tomorrow's list.
+    await seedChairside({ products, batches })
     await db.meta.put({ key: 'seeded', value: SEED_VERSION })
     await db.meta.put({ key: 'currentUserId', value: 'u-nurse' })
     await db.meta.put({ key: 'tickedSuppliers', value: SUPPLIERS.map((x) => x.id) })

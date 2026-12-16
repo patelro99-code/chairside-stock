@@ -20,7 +20,8 @@ import {
   forProvider, parseIdentify, parseShelf, MAX_CANDIDATES,
   type IdentifyResult, type Parsed, type ShelfResult, type VisionCandidate,
 } from './visionSchema'
-import { MockVisionAdapter, type MockTruth, type VisionAdapter, type VisionImage, type VisionOp } from './visionMock'
+import { MockVisionAdapter, type MockTruth, type VisionAdapter, type VisionContext, type VisionImage, type VisionOp } from './visionMock'
+import { parseTray, type TrayResult } from './tray'
 import demoManifest from './visionDemo.json'
 import type { Location, VisionUsage } from './types'
 
@@ -52,6 +53,8 @@ export const RETAKE_MESSAGE = 'This photo seems to show a person or paperwork. I
 export class HttpVisionAdapter implements VisionAdapter {
   readonly name = 'server'
   async call(op: VisionOp, image: VisionImage, candidates: VisionCandidate[]): Promise<unknown> {
+    // v5: the tray check is not offered to any provider until one is chosen and it passes the evaluation gate.
+    if (op === 'tray') throw new VisionError('off', OFF_MESSAGE)
     const session = await supabase?.auth.getSession()
     const token = session?.data.session?.access_token
     const res = await fetch('/api/vision', {
@@ -72,10 +75,10 @@ export function setVisionAdapter(a: VisionAdapter | undefined) { override = a }
 export function activeAdapter(): VisionAdapter {
   return override ?? (supabase ? new HttpVisionAdapter() : new MockVisionAdapter(DEMO_MANIFEST))
 }
-type DemoEntry = MockTruth & { file: string; kind: 'shelf' | 'identify'; label: string }
+type DemoEntry = MockTruth & { file: string; kind: 'shelf' | 'identify' | 'tray'; label: string }
 const DEMO_MANIFEST = demoManifest as Record<string, DemoEntry>
 /** Sample photos for trying photo checks in the demo without a camera (public/demo, made by scripts/vision-eval/make-demo-photos.mjs). */
-export function demoSamples(kind: 'shelf' | 'identify'): { url: string; label: string }[] {
+export function demoSamples(kind: 'shelf' | 'identify' | 'tray'): { url: string; label: string }[] {
   return Object.values(DEMO_MANIFEST).filter((e) => e.kind === kind).map((e) => ({ url: `/demo/${e.file}`, label: e.label }))
 }
 
@@ -95,7 +98,8 @@ async function recordUsage(outcome: VisionUsage['outcome'], provider: string, at
 
 export async function runVision(op: 'identify', image: VisionImage, candidates: VisionCandidate[]): Promise<IdentifyResult>
 export async function runVision(op: 'shelf', image: VisionImage, candidates: VisionCandidate[]): Promise<ShelfResult>
-export async function runVision(op: VisionOp, image: VisionImage, candidates: VisionCandidate[]): Promise<IdentifyResult | ShelfResult> {
+export async function runVision(op: 'tray', image: VisionImage, candidates: VisionCandidate[], context: VisionContext): Promise<TrayResult>
+export async function runVision(op: VisionOp, image: VisionImage, candidates: VisionCandidate[], context?: VisionContext): Promise<IdentifyResult | ShelfResult | TrayResult> {
   const who = await currentPrincipal()
   if (!who || who.kind === 'supplier') throw new VisionError('denied', 'Photo checks are for practice staff and installers.')
   const adapter = activeAdapter()
@@ -106,12 +110,13 @@ export async function runVision(op: VisionOp, image: VisionImage, candidates: Vi
   }
   const list = candidates.slice(0, MAX_CANDIDATES)
   const ids = new Set(list.map((c) => c.productId))
-  const parse = (raw: unknown): Parsed<IdentifyResult | ShelfResult> => (op === 'identify' ? parseIdentify(raw, ids) : parseShelf(raw, ids))
+  const treatments = new Set(context?.treatments ?? [])
+  const parse = (raw: unknown): Parsed<IdentifyResult | ShelfResult | TrayResult> => (op === 'identify' ? parseIdentify(raw, ids) : op === 'tray' ? parseTray(raw, treatments, ids) : parseShelf(raw, ids))
   let attempts = 0
   try {
     for (;;) {
       attempts++
-      const parsed = parse(await adapter.call(op, image, list))
+      const parsed = parse(await adapter.call(op, image, list, context))
       if (parsed.ok) {
         await recordUsage('ok', adapter.name, attempts, who.user.id)
         return parsed.value

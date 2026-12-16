@@ -1,7 +1,7 @@
 // Surgical kits per treatment type, and resolving each kit line's "match" text to catalogue products.
 // A line matched by several products (e.g. "sutures": 4-0 PTFE or 5-0 resorbable) is satisfied by any of them.
 
-import type { Product } from './types'
+import type { Category, Discipline, KitLineMode, KitTemplate, KitTemplateLine, Product, UsageMode } from './types'
 
 export interface KitLine { match: string; perCase: number }
 
@@ -38,3 +38,157 @@ export function resolveKits(products: Pick<Product, 'id' | 'name' | 'archived'>[
   }
   return { products: map, unmatched }
 }
+
+// =====================================================================================================
+// v5: kits become practice data (KitTemplate), one per treatment, across five disciplines.
+// KIT_BY_TREATMENT above stays as it was: the v3 surgical check and its tests still use it.
+// =====================================================================================================
+
+
+/** Categories whose items are traced to the patient by lot: always scanned, never deducted from a kit (A3, A9). */
+export const TRACEABLE_CATEGORIES: Category[] = ['implant', 'component', 'biomaterial', 'medicine', 'emergency_drug']
+
+/**
+ * How a product's use is tracked. A product may say so itself (usageMode); otherwise it follows its category:
+ * implants, components, biomaterials, medicines and emergency drugs are traceable; instruments are instruments;
+ * everything else is a kit item. Top-up items are only ever top-up because someone marked them so.
+ */
+export function usageModeOf(p: Pick<Product, 'category'> & { usageMode?: UsageMode }): UsageMode {
+  if (p.usageMode) return p.usageMode
+  if (TRACEABLE_CATEGORIES.includes(p.category)) return 'traceable'
+  if (p.category === 'instrument') return 'instrument'
+  return 'kit'
+}
+
+/** A kit line's mode follows its product's usage mode: kit items deduct, traceable items scan, instruments check. */
+export function lineModeFor(mode: UsageMode): KitLineMode | undefined {
+  return mode === 'kit' ? 'deduct' : mode === 'traceable' ? 'scan' : mode === 'instrument' ? 'check' : undefined
+}
+
+export interface StandardLine { match: string; perCase: number; label?: string; category?: Category }
+type Std = { treatment: string; discipline: Discipline; lines: StandardLine[] }
+
+/**
+ * The standard kits the demo practice starts with. Match text is chosen so each line finds the unit-dose product it
+ * means (a compule, a capsule, a single suture pack), never a box that holds many cases' worth.
+ * Modes are filled in from the products when the kits are seeded (standardKitTemplates).
+ */
+export const STANDARD_KITS: Std[] = [
+  // restorative
+  { treatment: 'Composite filling (posterior)', discipline: 'restorative', lines: [
+    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 2 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
+    { match: 'sectional matrix band', perCase: 1 }, { match: 'interdental wedge', perCase: 1 }, { match: 'articulating paper strip', perCase: 1 }, { match: 'polishing disc', perCase: 1 },
+  ] },
+  { treatment: 'Composite filling (anterior)', discipline: 'restorative', lines: [
+    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 1 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
+    { match: 'clear matrix strip', perCase: 1 }, { match: 'polishing disc', perCase: 2 },
+  ] },
+  // endodontic
+  { treatment: 'Molar root canal', discipline: 'endodontic', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'niti rotary files 25', perCase: 1, label: 'Rotary files, size 25' }, { match: 'paper point cell', perCase: 2 },
+    { match: 'gutta percha cell', perCase: 1 }, { match: 'root canal sealer capsule', perCase: 1 }, { match: 'endo irrigation needle', perCase: 2 },
+    { match: 'edta unit-dose', perCase: 1 }, { match: 'temporary filling capsule', perCase: 1 }, { match: 'endo motor and apex locator', perCase: 1 },
+  ] },
+  { treatment: 'Anterior root canal', discipline: 'endodontic', lines: [
+    { match: 'mepivacaine', perCase: 1 }, { match: 'niti rotary files 25', perCase: 1, label: 'Rotary files, size 25' }, { match: 'paper point cell', perCase: 1 },
+    { match: 'gutta percha cell', perCase: 1 }, { match: 'root canal sealer capsule', perCase: 1 }, { match: 'endo irrigation needle', perCase: 1 },
+    { match: 'edta unit-dose', perCase: 1 }, { match: 'temporary filling capsule', perCase: 1 }, { match: 'endo motor and apex locator', perCase: 1 },
+  ] },
+  { treatment: 'Root canal re-treatment', discipline: 'endodontic', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'niti retreatment files', perCase: 1 }, { match: 'gutta percha solvent', perCase: 1 }, { match: 'paper point cell', perCase: 2 },
+    { match: 'gutta percha cell', perCase: 1 }, { match: 'root canal sealer capsule', perCase: 1 }, { match: 'endo irrigation needle', perCase: 2 },
+    { match: 'edta unit-dose', perCase: 1 }, { match: 'temporary filling capsule', perCase: 1 }, { match: 'endo motor and apex locator', perCase: 1 },
+  ] },
+  // prosthodontic
+  { treatment: 'Crown preparation and impression', discipline: 'prosthodontic', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'retraction cord length', perCase: 2 }, { match: 'pvs light body cartridge', perCase: 1 }, { match: 'pvs putty scoop pair', perCase: 1 },
+    { match: 'disposable impression tray', perCase: 2 }, { match: 'temporary crown material dose', perCase: 1 }, { match: 'temporary cement capsule', perCase: 1 },
+  ] },
+  { treatment: 'Crown fit', discipline: 'prosthodontic', lines: [
+    { match: 'resin cement capsule', perCase: 1 }, { match: 'articulating paper strip', perCase: 2 }, { match: 'polishing disc', perCase: 1 },
+  ] },
+  { treatment: 'Bridge fit', discipline: 'prosthodontic', lines: [
+    { match: 'resin cement capsule', perCase: 2 }, { match: 'articulating paper strip', perCase: 2 }, { match: 'superfloss strand', perCase: 2 },
+  ] },
+  { treatment: 'Denture impressions', discipline: 'prosthodontic', lines: [
+    { match: 'impression compound stick', perCase: 2 }, { match: 'disposable impression tray', perCase: 2 },
+  ] },
+  { treatment: 'Denture fit', discipline: 'prosthodontic', lines: [
+    { match: 'acrylic trimming bur', perCase: 1 }, { match: 'articulating paper strip', perCase: 2 },
+  ] },
+  // periodontal
+  { treatment: 'Root surface debridement', discipline: 'periodontal', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'subgingival irrigation tip', perCase: 1 }, { match: 'chlorhexidine gel unit-dose', perCase: 1 },
+    { match: 'ultrasonic scaler insert', perCase: 1 }, { match: 'periodontal hand instrument set', perCase: 1 },
+  ] },
+  { treatment: 'Periodontal maintenance', discipline: 'periodontal', lines: [
+    { match: 'prophy paste unit-dose', perCase: 1 }, { match: 'topical anaesthetic gel unit-dose', perCase: 1 }, { match: 'ultrasonic scaler insert', perCase: 1 },
+  ] },
+  // oral surgery
+  { treatment: 'Simple extraction', discipline: 'oral_surgery', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'gelatin haemostatic sponge', perCase: 1 }, { match: 'extraction instrument set', perCase: 1 },
+  ] },
+  { treatment: 'Surgical extraction', discipline: 'oral_surgery', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 }, { match: 'gelatin haemostatic sponge', perCase: 1 },
+    { match: 'surgical bur hp lindemann', perCase: 1 }, { match: 'extraction instrument set', perCase: 1 },
+  ] },
+  { treatment: 'Implant placement', discipline: 'oral_surgery', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 }, { match: 'sterile drape set', perCase: 1 },
+    { match: 'implant', perCase: 1, category: 'implant', label: 'Scan the implant' },
+    { match: 'healing abutment', perCase: 1, label: 'Scan the healing abutment' },
+    { match: 'collagen membrane', perCase: 1, label: 'Scan the membrane' },
+    { match: 'surgical drill kit', perCase: 1, label: 'Implant drill kit, sterilised' },
+  ] },
+  { treatment: 'Bone graft', discipline: 'oral_surgery', lines: [
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 },
+    { match: 'xenograft', perCase: 1, label: 'Scan the bone graft' }, { match: 'collagen membrane', perCase: 1, label: 'Scan the membrane' },
+  ] },
+  { treatment: 'Implant second stage', discipline: 'oral_surgery', lines: [
+    { match: 'mepivacaine', perCase: 1 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 },
+    { match: 'healing abutment', perCase: 1, label: 'Scan the healing abutment' },
+  ] },
+]
+
+type ProductLite = Pick<Product, 'id' | 'name' | 'category' | 'archived'> & { usageMode?: UsageMode }
+
+/** Products a template line matches: name contains the match text (and the category agrees, where the line names one). */
+export function lineProducts(line: Pick<KitTemplateLine, 'match'> & { category?: Category }, products: ProductLite[]): ProductLite[] {
+  const m = line.match.toLowerCase()
+  return products.filter((p) => !p.archived && p.name.toLowerCase().includes(m) && (!line.category || p.category === line.category))
+}
+
+/** Build the seeded templates from the standard kits, taking each line's mode from the products it matches. */
+export function standardKitTemplates(products: ProductLite[], practiceId: string): { templates: KitTemplate[]; unmatched: { treatment: string; match: string }[] } {
+  const unmatched: { treatment: string; match: string }[] = []
+  const templates = STANDARD_KITS.map((k): KitTemplate => ({
+    id: `kit-${k.treatment.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '')}`, practiceId, treatment: k.treatment, discipline: k.discipline, version: 1,
+    lines: k.lines.map((l) => {
+      const found = lineProducts(l, products)
+      if (!found.length) unmatched.push({ treatment: k.treatment, match: l.match })
+      const mode = lineModeFor(usageModeOf(found[0] ?? { category: 'consumable' })) ?? 'deduct'
+      return { match: l.match, perCase: l.perCase, mode, ...(l.label ? { label: l.label } : {}), ...(l.category ? { category: l.category } : {}) }
+    }),
+  }))
+  return { templates, unmatched }
+}
+
+/** Every template line resolved to the products that satisfy it; lines that find nothing are reported, as in v3. */
+export function resolveTemplates(templates: KitTemplate[], products: ProductLite[]): { products: Map<string, string[]>; unmatched: { treatment: string; match: string }[] } {
+  const map = new Map<string, string[]>()
+  const unmatched: { treatment: string; match: string }[] = []
+  for (const t of templates) for (const l of t.lines) {
+    const k = lineKey(l)
+    if (!map.has(k)) map.set(k, lineProducts(l, products).map((p) => p.id))
+    if (!map.get(k)!.length) unmatched.push({ treatment: t.treatment, match: l.match })
+  }
+  return { products: map, unmatched }
+}
+
+/** A line's identity: its match text, plus its category when it has one. */
+export const lineKey = (l: Pick<KitTemplateLine, 'match'> & { category?: Category }) => `${l.match.toLowerCase()}${l.category ? `#${l.category}` : ''}`
+
+/** Plain words for a line: its label, or its match text. */
+export const lineLabel = (l: Pick<KitTemplateLine, 'match' | 'label'>) => l.label ?? l.match
+
+/** The template for a treatment, if there is one. */
+export const templateFor = (templates: KitTemplate[], treatment: string) => templates.find((t) => t.treatment === treatment)

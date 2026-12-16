@@ -62,6 +62,15 @@ export function siteOf(locations: Location[], locationId: string): string | unde
   return undefined
 }
 
+/**
+ * v5: rules that drive ordering from suppliers. A surgery's top-up shelf is filled from the site's own store, so its
+ * fill-to levels never trigger a supplier order (that would order the same gloves twice).
+ */
+export function supplyRules(rules: StockLevelRule[], locations: Pick<Location, 'id' | 'topUp'>[]): StockLevelRule[] {
+  const topUp = new Set(locations.filter((l) => l.topUp).map((l) => l.id))
+  return topUp.size ? rules.filter((r) => !topUp.has(r.locationId)) : rules
+}
+
 export interface ReorderNeed {
   productId: string
   ruleId: string

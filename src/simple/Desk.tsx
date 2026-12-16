@@ -13,6 +13,7 @@ import { Command } from '../pages/Command'
 import { Approve, RunningLow, Spend } from './Manager'
 import { InvoicesToPay } from './Invoices'
 import { TodoList } from './Home'
+import { TrackPage } from './Track'
 import { Icon, firstName, type IconName } from './kit'
 import { PilotPanel } from '../components/PilotPanel'
 import { SyncCard } from '../components/SyncCard'
@@ -32,6 +33,7 @@ export function Desk() {
   ] : [
     { id: 'sum', label: 'Summary', icon: 'home', el: () => null },
     { id: 'approve', label: 'Approve', icon: 'check', el: () => <Approve /> },
+    { id: 'track', label: 'Orders on the way', icon: 'truck', el: () => <TrackPage /> },
     { id: 'low', label: 'Running low', icon: 'low', el: () => <RunningLow /> },
     { id: 'orders', label: 'Orders and prices', icon: 'cart', el: () => <Orders /> },
     { id: 'in', label: 'Delivered', icon: 'truck', el: () => <GoodsIn /> },

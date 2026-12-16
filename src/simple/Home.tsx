@@ -9,13 +9,19 @@ import { RequestCard, useOpenRequests, useTake } from '../pages/Requests'
 import { Empty, Icon, Todo, firstName, money, useWide } from './kit'
 import { loadTodo } from './data'
 import { Desk } from './Desk'
-import { ReadinessCard, TomorrowRow, useReadiness, READINESS_ROLES } from './Tomorrow'
+import { ReadinessCard, TonightCard, TomorrowRow, useReadiness, READINESS_ROLES, TONIGHT_FROM_HOUR } from './Tomorrow'
 import type { Role } from '../lib/types'
 import { ChangesCard, useChanges } from '../components/Changes'
 import { loadClinicExtras } from './data'
 import { StartChoice } from './Start'
-import { LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
+import { KitLearningCard, LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
+import { TodayFeed } from './Today'
+import { ShelvesRail, useShelves } from './Shelves'
+import { OrdersRail } from './Track'
+import { RequestTrackList } from '../pages/Request'
+import { WeekCard } from './Owner'
+import { loadOwnerReports } from '../lib/ownerReports'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -73,7 +79,10 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
   const t = useLiveQuery(() => loadTodo(user, siteId), [user?.id, siteId])
   const tomorrow = useReadiness(siteId)
   const x = useLiveQuery(() => loadClinicExtras(user, siteId), [user?.id, siteId])
+  const shelves = useShelves(siteId)
   if (!t) return null
+  const shelvesDue = shelves?.shelves.filter((s) => s.due).length ?? 0
+  const shelvesLow = shelves?.shelves.filter((s) => s.belowHalf).length ?? 0
   const manager = role === 'manager' || role === 'owner'
   const payer = role === 'finance' || role === 'owner'
   const rows = [
@@ -88,6 +97,8 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
     role === 'finance' && t.waitingForManager ? <Todo key="wait" to="/invoices" icon="clock" title={`${plural(t.waitingForManager, 'invoice')} with the manager`} sub="You'll see them once checked" count={t.waitingForManager} /> : null,
     manager && t.runningLow ? <Todo key="low" to="/low" icon="low" title={`${plural(t.runningLow, 'item')} running low`} sub={t.notOrdered ? `${t.notOrdered} not ordered yet` : 'All already on order'} count={t.runningLow} tone={t.notOrdered ? 'urgent' : undefined} /> : null,
     role !== 'finance' && role !== 'dentist' && role !== 'associate' && t.deliveries ? <Todo key="del" to="/goods-in" icon="truck" title={`${plural(t.deliveries, 'delivery', 'deliveries')} to check in`} sub="Scan boxes as they arrive" count={t.deliveries} /> : null,
+    role === 'nurse' && shelvesDue ? <Todo key="shelf" to="/shelves" icon="box" title={`Weekly shelf check: ${plural(shelvesDue, 'shelf', 'shelves')}`} sub="About 30 seconds each" count={shelvesDue} /> : null,
+    (role === 'nurse' || manager) && shelvesLow ? <Todo key="low-shelf" to="/shelves" icon="low" tone="urgent" title={`${plural(shelvesLow, 'top-up shelf', 'top-up shelves')} below half`} sub="Top up from the store" count={shelvesLow} /> : null,
     role === 'nurse' && t.expiring ? <Todo key="exp" to="/expiry" icon="calendar" title={`${plural(t.expiring, 'batch', 'batches')} running out this week`} sub="Use these first" count={t.expiring} /> : null,
     manager || role === 'finance' ? <Todo key="spend" to="/spend" icon="pound" title="Spend this month" sub={money(t.spendThisMonthPence)} /> : null,
   ].filter(Boolean)
@@ -113,17 +124,36 @@ export function Home() {
   if (setup.status === 'not_started' && (role === 'manager' || role === 'owner')) return <StartChoice />
   if (wide && (role === 'manager' || role === 'owner' || role === 'finance')) return <Desk />
   return (
-    <div className="screen">
+    <div className={`screen home-${role}`}>
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
-      <ReadinessCard view={tomorrow} role={role} />
+      {role === 'owner' ? <OwnerWeek /> : null}
+      {new Date().getHours() >= TONIGHT_FROM_HOUR ? <TonightCard view={tomorrow} role={role} /> : <ReadinessCard view={tomorrow} role={role} />}
+      {boss ? <KitLearningCard siteIds={user.siteIds} /> : null}
       {boss ? <SuggestionCard siteIds={user.siteIds} /> : null}
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
-      {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
-      {role === 'nurse' ? <Link to="/scan" className="btn xl primary block hero-btn"><Icon name="scan" size={30} /> Scan</Link> : null}
+      {clinician ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
+      {clinician ? <DentistList /> : null}
+      {role === 'nurse' ? <TodayFeed siteId={siteId} limit={3} /> : null}
+      {role === 'nurse' ? <ShelvesRail siteId={siteId} /> : null}
+      {boss ? <OrdersRail /> : null}
       {role === 'nurse' ? <NurseHome siteId={siteId} /> : null}
-      {role === 'nurse' ? <div style={{ height: 8 }} /> : null}
       <TodoList role={role} siteId={siteId} />
     </div>
   )
+}
+
+/** Dentist home: "My list", the open requests with a live tracker each. */
+function DentistList() {
+  return (
+    <section className="my-list" data-testid="my-list">
+      <h2 className="s-h2">My list</h2>
+      <RequestTrackList openOnly limit={4} />
+    </section>
+  )
+}
+
+function OwnerWeek() {
+  const r = useLiveQuery(() => loadOwnerReports(), [])
+  return r ? <WeekCard lines={r.week.lines} /> : null
 }

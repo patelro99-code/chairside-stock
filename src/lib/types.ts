@@ -16,6 +16,8 @@ export interface Location {
   code: string
   /** The site's main stock cupboard/store room: where nurses go when a surgery has run out, and where deliveries land. */
   store?: boolean
+  /** v5: a surgery's top-up shelf. Its items have fill-to levels and are checked weekly, never logged per patient. */
+  topUp?: boolean
 }
 
 export type Category =
@@ -43,7 +45,20 @@ export interface Product {
   archived?: boolean
   /** v4: added during an install ("New item"). A manager checks the details and suppliers before ordering it. */
   draft?: boolean
+  /** v5: how use is tracked. Absent = derived from category (see usageModeOf in kits.ts). */
+  usageMode?: UsageMode
+  /** v5: a rendered pack picture under public/demo/packs. Never a supplier's logo. */
+  image?: string
 }
+
+/**
+ * v5: the three kinds of stock, tracked the cheapest accurate way, plus instruments.
+ * top_up = topped up on a shelf, use found at the weekly shelf check; kit = deducted when an appointment is done;
+ * traceable = scanned one by one so the lot reaches the patient record; instrument = checked for readiness, never deducted.
+ */
+export type UsageMode = 'top_up' | 'kit' | 'traceable' | 'instrument'
+
+export type Discipline = 'restorative' | 'endodontic' | 'prosthodontic' | 'periodontal' | 'oral_surgery'
 
 export interface Supplier {
   id: string
@@ -122,6 +137,8 @@ export interface Batch {
   recallRef?: string
 }
 
+export type MovementSource = 'scan' | 'kit' | 'end_check' | 'shelf_check' | 'tray_confirmed' | 'restock'
+
 export type MovementType = 'count' | 'receive' | 'use' | 'transfer_out' | 'transfer_in' | 'adjust' | 'waste' | 'return_out'
 
 export interface Movement {
@@ -135,6 +152,10 @@ export interface Movement {
   qty: number
   /** Links the two halves of a transfer, or the lines of one stock-take. */
   groupId?: string
+  /** v5: where the movement came from. Absent on older movements. */
+  source?: MovementSource
+  /** v5: the appointment a kit deduction, end-check correction or scan belongs to. */
+  appointmentId?: string
   photoId?: string
   userId: string
   at: string
@@ -433,6 +454,10 @@ export interface Settings {
   cloudPhotoChecks: boolean
   /** v4 spike: the on-device recogniser. Off: it did not pass its accuracy gate (see docs/v4-onboarding-ai.md). */
   onDeviceRecogniser: boolean
+  /** v5: the weekly shelf check day, 0 = Sunday … 1 = Monday (default). */
+  shelfCheckDay?: number
+  /** v5: "Check the tray with a photo". Off by default until the tray check passes its gate. */
+  trayCheck?: boolean
 }
 
 export type LevelPolicy = 'ask' | 'auto_small' | 'off'
@@ -454,12 +479,119 @@ export interface AuditEntry {
   hash?: string
 }
 
+export type AppointmentStatus = 'booked' | 'in_chair' | 'done' | 'cancelled' | 'no_show'
+
 export interface Appointment {
   id: string
   siteId: string
   date: string // ISO date
   treatment: string // treatment type only, no clinical notes
   clinicianId?: string
+  /** v5: the surgery (room) it is booked in. Kit comes from here first. */
+  roomId?: string
+  /** v5: 24-hour start time, e.g. "09:30". */
+  time?: string
+  /** v5: absent on older appointments, which count as 'booked'. */
+  status?: AppointmentStatus
+  doneAt?: string
+  doneBy?: string
+  discipline?: Discipline
+  /** Optimistic-concurrency version (v5). */
+  version?: number
+}
+
+// ---------- v5: the chairside flow ----------
+
+export type KitLineMode = 'deduct' | 'scan' | 'check'
+
+export interface KitTemplateLine {
+  /** Text matched against product names, as in v3 kits: any product whose name contains it satisfies the line. */
+  match: string
+  perCase: number
+  /** deduct = kit item, taken off stock when the appointment is done; scan = traceable, scanned per item; check = instrument, readiness only. */
+  mode: KitLineMode
+  /** Plain words for the end check, e.g. "Scan the implant". */
+  label?: string
+  /** Only products in this category satisfy the line (e.g. 'implant' for "Scan the implant"). */
+  category?: Category
+}
+
+/** The kit for one treatment type. Practice data: editable by managers and dentists. */
+export interface KitTemplate {
+  id: string
+  practiceId: string
+  treatment: string
+  discipline: Discipline
+  lines: KitTemplateLine[]
+  /** Set when a person edited the kit. Such a kit stays as they left it until they accept a suggested change (A11). */
+  editedBy?: string
+  editedAt?: string
+  version: number
+}
+
+/** What happened at one appointment's end check or tray check: effort and outcome only, never a photo (A10). */
+export interface AppointmentLog {
+  id: string
+  appointmentId: string
+  siteId: string
+  treatment: string
+  discipline?: Discipline
+  kind: 'end_check' | 'tray_check'
+  at: string
+  by: string
+  /** end check: seconds and taps from Done to the end of the end check. */
+  seconds?: number
+  taps?: number
+  /** end check: 'no_changes' when the kit was right. */
+  outcome?: 'no_changes' | 'changes' | 'agreed' | 'disagreed' | 'nothing' | 'retake' | 'off'
+  /** end check: per kit line, units used beyond the kit (+) or not used (-). Only differences. */
+  deltas?: { match: string; productId: string; delta: number }[]
+  /** traceable lines: scanned (implant record id) or not used today. */
+  traceable?: { match: string; outcome: 'scanned' | 'not_used'; implantId?: string }[]
+  /** tray check: what the app suggested, how sure, and what the person chose. */
+  suggestedTreatment?: string | null
+  confidence?: number
+  chosenTreatment?: string
+  /** tray check: traceable products the photo saw on the tray, to remind the end check to scan them (A9). */
+  seen?: string[]
+  /** Set when a manager undid Done: the log stays as history but no longer counts. */
+  undoneAt?: string
+}
+
+/** One weekly check of a surgery's top-up shelf. */
+export interface ShelfCheck {
+  id: string
+  locationId: string
+  siteId: string
+  at: string
+  by: string
+  method: 'photo' | 'count'
+  lines: number
+  /** Lines the nurse changed from what was shown. */
+  changed: number
+  seconds?: number
+  groupId: string
+}
+
+export type KitSuggestionStatus = 'open' | 'accepted' | 'changed' | 'dismissed'
+
+/** A suggested kit change (per-case use) or a neutral to-do when weekly counts keep drifting from the kit. */
+export interface KitSuggestion {
+  id: string
+  kitTemplateId: string
+  treatment: string
+  kind: 'per_case' | 'drift' | 'review'
+  match: string
+  productId?: string
+  current: number
+  suggested?: number
+  cases?: number
+  reason: string
+  status: KitSuggestionStatus
+  siteId?: string
+  createdAt: string
+  decidedBy?: string
+  decidedAt?: string
 }
 
 export interface Photo {
@@ -591,7 +723,7 @@ export interface StocktakeSession {
 export interface AppNotification {
   id: string
   audience: string
-  kind: 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
+  kind: 'recount' | 'kit_drift' | 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
   text: string
   poId?: string
   at: string

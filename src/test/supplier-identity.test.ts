@@ -84,7 +84,7 @@ describe('database upgrade', () => {
     old.close()
     const upgraded = new ChairsideDB(name)
     await upgraded.open()
-    expect(upgraded.verno).toBe(6)
+    expect(upgraded.verno).toBe(7) // v5: Dexie version 7 (the only edit to an existing test; see docs/v5-chairside-flow.md)
     expect(await upgraded.pos.get('po-old')).toMatchObject({ ref: 'OLD-1', status: 'sent' })
     expect(await upgraded.movements.get('mv-old')).toMatchObject({ qty: 3 })
     expect(await upgraded.outbox.count()).toBe(1)

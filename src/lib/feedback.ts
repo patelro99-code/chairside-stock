@@ -32,6 +32,12 @@ export function cue(kind: Cue) {
   } catch { /* no DOM in tests */ }
 }
 
+/** v5: a gentle haptic for taps and a fuller one for Done. Silent where the phone has no vibration. */
+export const HAPTIC = { tap: [8], done: [14, 40, 22] } as const
+export function haptic(kind: keyof typeof HAPTIC = 'tap') {
+  try { navigator.vibrate?.([...HAPTIC[kind]]) } catch { /* optional */ }
+}
+
 // ---------- glove mode ----------
 
 const GLOVE = 'cs.glove'

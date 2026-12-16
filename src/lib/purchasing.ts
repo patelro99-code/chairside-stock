@@ -5,7 +5,7 @@ import { db, nowIso, uid } from './db'
 import { assertTransition, PO_FLOW, PO_OPEN, PO_RECEIVABLE } from './machine'
 import { approvalRoute, bestAndFastest, compareOffers, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
 import { accountForSupplier, accountNumberFor, audit, notify, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
-import { deriveLevels, descendants, sitePositions, daysUntil, stockedAt, type Position } from './stock'
+import { deriveLevels, descendants, sitePositions, supplyRules, daysUntil, stockedAt, type Position } from './stock'
 import { emailAdapter } from './integrations'
 import { forecastReorderLines } from './learning'
 import { poEmail, poFileName, poPdf, type PODocContext } from './podoc'
@@ -54,13 +54,16 @@ export async function positionsForSite(siteId: string): Promise<Position[]> {
     db.locations.toArray(), db.movements.toArray(), db.rules.toArray(), db.batches.toArray(), db.pos.toArray(),
     db.supplierItems.toArray(), getSettings(),
   ])
-  const siteIds = descendants(locations, siteId)
+  // v5: stock on a surgery's top-up shelf counts as issued to that surgery (a par level), like a two-bin system:
+  // the store's stock drives supplier orders, and restocking the shelf moves stock out of the store.
+  const topUp = new Set(locations.filter((l) => l.topUp).map((l) => l.id))
+  const siteIds = new Set([...descendants(locations, siteId)].filter((id) => !topUp.has(id)))
   const packQty = new Map(items.map((i) => [i.id, i.packQty]))
   const levels = deriveLevels(movements)
   return sitePositions({
     siteLocationIds: siteIds,
     levels,
-    rules,
+    rules: supplyRules(rules, locations),
     batches,
     openLines: openLinesFor(pos, siteId, (id) => packQty.get(id) ?? 1),
     defaults: { min: settings.defaultMin, max: settings.defaultMax },

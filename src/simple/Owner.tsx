@@ -6,6 +6,16 @@ import { loadOwnerReports } from '../lib/ownerReports'
 import { useUser } from '../components/ui'
 import { Title, money } from './kit'
 
+/** The owner's weekly summary: four plain sentences, newest week first. */
+export function WeekCard({ lines }: { lines: string[] }) {
+  return (
+    <div className="v-card week-card" data-testid="week-card">
+      <p className="eyebrow">This week</p>
+      <ul className="week-lines">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+    </div>
+  )
+}
+
 const monthName = (m: string) => new Date(m + '-15T12:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
 
 export function OwnerReports() {
@@ -20,6 +30,8 @@ export function OwnerReports() {
   return (
     <div className="screen" data-testid="owner-reports">
       <Title sub="At what you paid. Estimates are marked.">Owner reports</Title>
+
+      <WeekCard lines={r.week.lines} />
 
       <div className="s-card">
         <b>Stock on the shelves</b>

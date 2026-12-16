@@ -10,12 +10,15 @@ function seededRandom(seed: number) {
 }
 
 export interface VisionImage { base64: string; hash: string }
-export type VisionOp = 'identify' | 'shelf'
+export type VisionOp = 'identify' | 'shelf' | 'tray'
+
+/** v5 tray check: the treatments the photo may be scored against and the booked one (the booked one is a demo hint only). */
+export interface VisionContext { treatments: string[]; booked: string }
 
 export interface VisionAdapter {
   readonly name: string
   /** Returns the provider's raw answer (unknown shape). runVision validates it. */
-  call(op: VisionOp, image: VisionImage, candidates: VisionCandidate[]): Promise<unknown>
+  call(op: VisionOp, image: VisionImage, candidates: VisionCandidate[], context?: VisionContext): Promise<unknown>
 }
 
 
@@ -25,6 +28,8 @@ export interface MockTruth {
   personalData?: boolean
   /** 0 (perfect) to 1 (bad). Drives the stand-in's mistakes so the evaluation harness has something to measure. */
   difficulty?: number
+  /** v5 tray fixtures: the treatment the tray really comes from. */
+  treatment?: string
 }
 
 /**
@@ -38,8 +43,9 @@ export class MockVisionAdapter implements VisionAdapter {
   private readonly manifest: Record<string, MockTruth>
   constructor(manifest: Record<string, MockTruth> = {}) { this.manifest = manifest }
 
-  async call(op: VisionOp, image: VisionImage, candidates: VisionCandidate[]): Promise<unknown> {
+  async call(op: VisionOp, image: VisionImage, candidates: VisionCandidate[], context?: VisionContext): Promise<unknown> {
     const rnd = seededRandom(parseInt(image.hash.slice(0, 8), 16) || 1)
+    if (op === 'tray') return mockTray(this.manifest[image.hash], candidates, context, rnd)
     const truth = this.manifest[image.hash] ?? fromHints(candidates, rnd)
     const difficulty = truth.difficulty ?? 0.2
     const byId = new Map(candidates.map((c) => [c.productId, c]))
@@ -80,3 +86,32 @@ function fromHints(candidates: VisionCandidate[], rnd: () => number): MockTruth 
   }
 }
 
+
+/**
+ * The stand-in's tray answer. With a fixture it knows the real treatment; without one (a demo photo) it assumes the
+ * booking was right. Difficulty makes it sometimes score a wrong treatment top, and miss or invent items. Presence only.
+ */
+function mockTray(truth: MockTruth | undefined, candidates: VisionCandidate[], context: VisionContext | undefined, rnd: () => number) {
+  const treatments = context?.treatments ?? []
+  const real = truth?.treatment ?? context?.booked ?? treatments[0] ?? 'Unknown'
+  const d = truth?.difficulty ?? 0.2
+  const others = treatments.filter((t) => t !== real)
+  const wrong = others.length > 0 && rnd() < d * 0.3
+  const top = wrong ? others[Math.floor(rnd() * others.length)] : real
+  const c1 = Math.max(0.35, Math.min(0.97, 0.97 - d * 0.5 - rnd() * (0.05 + 0.3 * d)))
+  // A runner-up is usually a look-alike (simple vs surgical extraction, molar vs anterior root canal): the treatment
+  // sharing most words with the top one, else any other.
+  const words = (t: string) => new Set(t.toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3))
+  const near = (t: string) => treatments.filter((u) => u !== t).map((u) => ({ u, n: [...words(u)].filter((w) => words(t).has(w)).length })).sort((x, y) => y.n - x.n)
+  const lookAlike = near(top).filter((x) => x.n > 0).map((x) => x.u)
+  const second = top === real ? (lookAlike[0] ?? others[Math.floor(rnd() * Math.max(1, others.length))]) : real
+  const scores = [{ treatment: top, confidence: Math.round(c1 * 100) / 100 }]
+  if (second && second !== top) scores.push({ treatment: second, confidence: Math.round((1 - c1) * (0.3 + rnd() * 0.4) * 100) / 100 })
+  const onTray = new Set(truth ? truth.items.map((i) => i.productId) : candidates.filter((c) => (c.hintPacks ?? 0) > 0).map((c) => c.productId))
+  const items = candidates.filter((c) => onTray.has(c.productId) || rnd() < d * 0.08).slice(0, 40).map((c) => {
+    const there = onTray.has(c.productId)
+    const miss = there && rnd() < d * 0.35
+    return { productId: c.productId, name: c.name, present: there && !miss, confidence: Math.round(Math.max(0.3, Math.min(0.96, 0.92 - d * 0.5 - rnd() * 0.2)) * 100) / 100 }
+  })
+  return { treatments: scores, items, personalDataSuspected: !!truth?.personalData, quality: d > 0.7 ? 'blurry' : 'ok' }
+}
