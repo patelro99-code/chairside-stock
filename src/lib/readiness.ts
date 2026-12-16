@@ -4,7 +4,7 @@
 import { db } from './db'
 import { KIT_BY_TREATMENT, resolveKits, lineLabel, lineProducts, templateFor, usageModeOf, type KitLine } from './kits'
 import { daysUntil, deriveLevels, descendants } from './stock'
-import type { Appointment, Batch, KitTemplate, Location, Movement, Product } from './types'
+import type { Appointment, Batch, GenericItem, KitTemplate, Location, Movement, Product } from './types'
 
 export interface PickRow {
   productId: string
@@ -27,6 +27,8 @@ export interface Shortfall {
   available: number
   short: number
   treatments: string[]
+  /** v6: set when the line accepts any equivalent of a generic item: "2 compules of universal composite, A2 (any brand)". */
+  unit?: string
 }
 
 export interface Readiness {
@@ -136,7 +138,9 @@ export function computeReadiness(input: ReadinessInput): Readiness {
  * weekly); check lines (instruments) are listed, never counted. Stock on top-up shelves is left out.
  */
 export function computeTreatmentReadiness(input: Omit<ReadinessInput, 'kits' | 'resolved' | 'products'> & {
-  products: Pick<Product, 'id' | 'name' | 'archived' | 'category' | 'usageMode'>[]; templates: KitTemplate[]
+  products: (Pick<Product, 'id' | 'name' | 'archived' | 'category' | 'usageMode'> & Partial<Pick<Product, 'genericId' | 'mergedInto'>>)[]; templates: KitTemplate[]
+  /** v6: generic items, so a shortfall names the need ("universal composite, A2 (any brand)") rather than the match text. */
+  generics?: Pick<GenericItem, 'id' | 'name' | 'clinicalUnit'>[]
 }): Readiness {
   const kits: Record<string, KitLine[]> = {}
   const resolved = new Map<string, string[]>()
@@ -152,6 +156,19 @@ export function computeTreatmentReadiness(input: Omit<ReadinessInput, 'kits' | '
   }
   const topUp = new Set(input.locations.filter((l) => l.topUp).map((l) => l.id))
   const r = computeReadiness({ ...input, kits, resolved, movements: input.movements.filter((m) => !topUp.has(m.locationId)) })
+  // v6: say what is short in the dentist's terms: the generic need, or the exact product the line names.
+  for (const sf of r.shortfalls) {
+    const line = input.templates.flatMap((t) => t.lines).find((l) => l.match.toLowerCase() === sf.match && (l.genericId || l.productId))
+    if (!line) continue
+    const named = line.productId ? input.products.find((p) => p.id === line.productId) : undefined
+    const g = input.generics?.find((x) => x.id === line.genericId)
+    if (named && (line.substitution ?? 'exact') === 'exact') sf.label = named.name
+    else if (g) {
+      const unit = g.clinicalUnit ?? 'unit'
+      sf.label = `${g.name.replace(new RegExp(`,\\s*${unit}$`, 'i'), '').replace(/^./, (c) => c.toLowerCase())} (any brand)`
+      sf.unit = unit
+    }
+  }
   const checks: NonNullable<Readiness['checks']> = []
   for (const a of r.appointments) for (const l of templateFor(input.templates, a.treatment)?.lines.filter((x) => x.mode === 'check') ?? []) checks.push({ appointmentId: a.id, treatment: a.treatment, label: lineLabel(l) })
   // appointments with only check lines still belong on the list
@@ -160,10 +177,10 @@ export function computeTreatmentReadiness(input: Omit<ReadinessInput, 'kits' | '
 }
 
 async function loadInputs(date: string) {
-  const [appointments, products, batches, locations, movements, templates] = await Promise.all([
-    db.appointments.where('date').equals(date).toArray(), db.products.toArray(), db.batches.toArray(), db.locations.toArray(), db.movements.toArray(), db.kitTemplates.toArray(),
+  const [appointments, products, batches, locations, movements, templates, generics] = await Promise.all([
+    db.appointments.where('date').equals(date).toArray(), db.products.toArray(), db.batches.toArray(), db.locations.toArray(), db.movements.toArray(), db.kitTemplates.toArray(), db.genericItems.toArray(),
   ])
-  return { appointments: appointments.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show'), products, batches, locations, movements, templates }
+  return { appointments: appointments.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show'), products, batches, locations, movements, templates, generics }
 }
 
 /** Every treatment with a kit, at one site on one date. */
@@ -173,8 +190,8 @@ export async function treatmentReadiness(siteId: string, date: string): Promise<
 
 /** v3's surgical-only readiness, kept as a wrapper: the v3 surgical kit list through the same computation. */
 export async function surgicalReadiness(siteId: string, date: string): Promise<Readiness> {
-  const { templates: _t, ...rest } = await loadInputs(date)
-  void _t
+  const { templates: _t, generics: _g, ...rest } = await loadInputs(date)
+  void _t; void _g
   return computeReadiness({ siteId, date, ...rest })
 }
 
@@ -198,7 +215,7 @@ const describeList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(
 export function shortfallSentence(r: Readiness, when = 'Tomorrow'): string {
   const affected: Record<string, number> = {}
   for (const s of r.shortfalls) for (const t of s.treatments) affected[t] = r.byTreatment[t] ?? 0
-  const items = r.shortfalls.map((s) => plural(s.short, s.label))
+  const items = r.shortfalls.map((s) => (s.unit ? `${s.short} ${s.unit}${s.short === 1 ? '' : 's'} of ${s.label}` : plural(s.short, s.label)))
   const n = Object.values(affected).reduce((a, b) => a + b, 0)
   // v5: with many treatment types the list of treatments buries the point, so lead with what is short.
   if (Object.keys(affected).length > 2) return `${when}'s kits are short ${describeList(items)} (${n} appointments)`

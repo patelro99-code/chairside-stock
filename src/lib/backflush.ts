@@ -10,8 +10,8 @@
 //   reported, so someone recounts: a negative level would be a guess dressed as a fact.
 
 import { descendants, deriveLevels, daysUntil } from './stock'
-import { lineKey, lineLabel, lineProducts, usageModeOf } from './kits'
-import type { Appointment, Batch, KitTemplate, KitTemplateLine, Location, Movement, Product } from './types'
+import { lineKey, lineLabel, lineProducts, preferenceFor, usageModeOf } from './kits'
+import type { Appointment, Batch, ClinicianPreference, KitTemplate, KitTemplateLine, Location, Movement, Product } from './types'
 
 export interface Lot { locationId: string; productId: string; batchId?: string; qty: number; expiry?: string }
 
@@ -30,7 +30,7 @@ export interface DeductionPlan {
   skipped: { match: string; reason: string }[]
 }
 
-type ProductLite = Pick<Product, 'id' | 'name' | 'category' | 'archived' | 'usageMode'>
+type ProductLite = Pick<Product, 'id' | 'name' | 'category' | 'archived' | 'usageMode'> & Partial<Pick<Product, 'genericId' | 'mergedInto' | 'productLine' | 'variantLabel'>>
 
 /** Where kit is taken from, in order: the surgery the appointment is in, then the site's store. Top-up shelves never. */
 export function deductionPlaces(appointment: Pick<Appointment, 'siteId' | 'roomId'>, locations: Location[]): Set<string>[] {
@@ -62,11 +62,13 @@ export function usableLots(movements: Movement[], batches: Batch[], places: Set<
 const fefo = (a: Lot, b: Lot) => (a.expiry ?? '9999-12-31').localeCompare(b.expiry ?? '9999-12-31') || a.locationId.localeCompare(b.locationId) || a.productId.localeCompare(b.productId)
 
 /** Take `qty` of any of the products from the places in order, first-expiry-first within each place. */
-export function takeFrom(qty: number, productIds: string[], ordered: Lot[][], used: Map<string, number>): { moves: Omit<PlannedMove, 'match'>[]; short: number } {
+export function takeFrom(qty: number, productIds: string[], ordered: Lot[][], used: Map<string, number>, prefer?: string): { moves: Omit<PlannedMove, 'match'>[]; short: number } {
   let left = qty
   const moves: Omit<PlannedMove, 'match'>[] = []
+  // v6: within each place, the dentist's usual product goes first, then first-expiry-first as before.
+  const rank = (l: Lot) => (prefer && l.productId === prefer ? 0 : 1)
   for (const lots of ordered) {
-    for (const lot of lots.filter((l) => productIds.includes(l.productId)).sort(fefo)) {
+    for (const lot of lots.filter((l) => productIds.includes(l.productId)).sort((a, b) => rank(a) - rank(b) || fefo(a, b))) {
       if (left <= 0) break
       const key = `${lot.locationId}|${lot.productId}|${lot.batchId ?? ''}`
       const free = lot.qty - (used.get(key) ?? 0)
@@ -89,6 +91,8 @@ export function takeFrom(qty: number, productIds: string[], ordered: Lot[][], us
 export function planDeduction(
   appointment: Pick<Appointment, 'siteId' | 'roomId'>, kit: KitTemplate,
   stock: { movements: Movement[]; batches: Batch[]; products: ProductLite[] }, locations: Location[], today = new Date(),
+  /** v6: the dentists' usual products; the appointment's clinician's preference picks and narrows (never a disallowed product). */
+  opts: { preferences?: ClinicianPreference[]; clinicianId?: string } = {},
 ): DeductionPlan {
   const places = deductionPlaces(appointment, locations)
   const ordered = places.map((p) => usableLots(stock.movements, stock.batches, p, today))
@@ -97,7 +101,8 @@ export function planDeduction(
   for (const line of kit.lines) {
     if (line.mode === 'scan') { plan.scanLines.push(line); continue }
     if (line.mode === 'check') { plan.checkLines.push(line); continue }
-    const matched = lineProducts(line, stock.products)
+    const pref = preferenceFor(line, opts.preferences, opts.clinicianId)
+    const matched = lineProducts(line, stock.products, pref)
     const kitItems = matched.filter((p) => usageModeOf(p) === 'kit')
     if (!kitItems.length) {
       const modes = new Set(matched.map((p) => usageModeOf(p)))
@@ -105,7 +110,7 @@ export function planDeduction(
       continue
     }
     const ids = kitItems.map((p) => p.id)
-    const got = takeFrom(line.perCase, ids, ordered, used)
+    const got = takeFrom(line.perCase, ids, ordered, used, pref.prefer)
     plan.moves.push(...got.moves.map((m) => ({ ...m, match: line.match })))
     if (got.short > 0) plan.shortfalls.push({ match: line.match, label: lineLabel(line), productIds: ids, needed: line.perCase, short: got.short })
   }
@@ -134,17 +139,31 @@ export function returnPlan(kitMoves: Pick<Movement, 'locationId' | 'productId' |
 }
 
 /** Plain-words row for the end check: one per deduct line, with what was actually taken. */
-export interface EndCheckRow { match: string; label: string; productId: string; productName: string; deducted: number }
+export interface EndCheckRow {
+  match: string; label: string; productId: string; productName: string; deducted: number
+  /** v6: when the kit used an allowed equivalent, e.g. "Kit used Gradia Direct A2 instead of Venus Diamond A2". */
+  instead?: string
+}
 
-export function endCheckRows(kit: KitTemplate, kitMoves: Pick<Movement, 'productId' | 'qty' | 'note'>[], products: ProductLite[]): EndCheckRow[] {
-  const name = new Map(products.map((p) => [p.id, p.name]))
+const shortName = (p?: ProductLite & { productLine?: string; variantLabel?: string }) =>
+  p ? (p.productLine && p.variantLabel && !p.variantLabel.includes('·') ? `${p.productLine} ${p.variantLabel}` : p.name) : ''
+
+export function endCheckRows(
+  kit: KitTemplate, kitMoves: Pick<Movement, 'productId' | 'qty' | 'note'>[], products: (ProductLite & { productLine?: string; variantLabel?: string })[],
+  opts: { preferences?: ClinicianPreference[]; clinicianId?: string } = {},
+): EndCheckRow[] {
+  const byId = new Map(products.map((p) => [p.id, p]))
   const rows: EndCheckRow[] = []
   for (const line of kit.lines.filter((l) => l.mode === 'deduct')) {
-    const ids = lineProducts(line, products).filter((p) => usageModeOf(p) === 'kit').map((p) => p.id)
+    const pref = preferenceFor(line, opts.preferences, opts.clinicianId)
+    const ids = lineProducts(line, products, pref).filter((p) => usageModeOf(p) === 'kit').map((p) => p.id)
     if (!ids.length) continue
     const taken = kitMoves.filter((m) => ids.includes(m.productId) && m.qty < 0)
     const productId = taken[0]?.productId ?? ids[0]
-    rows.push({ match: line.match, label: lineLabel(line), productId, productName: name.get(productId) ?? line.match, deducted: taken.reduce((s, m) => s - m.qty, 0) })
+    const row: EndCheckRow = { match: line.match, label: lineLabel(line), productId, productName: byId.get(productId)?.name ?? line.match, deducted: taken.reduce((s, m) => s - m.qty, 0) }
+    const usual = pref.prefer ?? line.productId
+    if (usual && taken.length && productId !== usual && byId.has(usual)) row.instead = `Kit used ${shortName(byId.get(productId))} instead of ${shortName(byId.get(usual))}`
+    rows.push(row)
   }
   return rows
 }

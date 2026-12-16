@@ -465,15 +465,15 @@ export async function markAppointmentDone(appointmentId: string, version?: numbe
     if (apptStatus(a) === 'done') return { appointment: a, already: true, moves: [] }
     if (version !== undefined && (a.version ?? 1) !== version) throw new ConflictError('This appointment changed on another phone. Have another look.')
     assertTransition(APPOINTMENT_FLOW, apptStatus(a), 'done', 'appointment')
-    const [templates, products, batches, movements, locations] = await Promise.all([
-      db.kitTemplates.toArray(), db.products.toArray(), db.batches.toArray(), db.movements.toArray(), db.locations.toArray(),
+    const [templates, products, batches, movements, locations, preferences] = await Promise.all([
+      db.kitTemplates.toArray(), db.products.toArray(), db.batches.toArray(), db.movements.toArray(), db.locations.toArray(), db.clinicianPreferences.toArray(),
     ])
     const kit = templateFor(templates, a.treatment)
     const at = now.toISOString()
     const moves: Movement[] = []
     let plan: DeductionPlan | undefined
     if (kit) {
-      plan = planDeduction(a, kit, { movements, batches, products }, locations, now)
+      plan = planDeduction(a, kit, { movements, batches, products }, locations, now, { preferences, clinicianId: a.clinicianId })
       for (const m of plan.moves) {
         const row: Movement = {
           id: kitMovementId(a.id, m), practiceId: PRACTICE_ID, locationId: m.locationId, productId: m.productId, batchId: m.batchId,

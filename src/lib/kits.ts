@@ -156,12 +156,63 @@ export const STANDARD_KITS: Std[] = [
   ] },
 ]
 
-type ProductLite = Pick<Product, 'id' | 'name' | 'category' | 'archived'> & { usageMode?: UsageMode }
+type ProductLite = Pick<Product, 'id' | 'name' | 'category' | 'archived'> & { usageMode?: UsageMode; genericId?: string; mergedInto?: string }
 
-/** Products a template line matches: name contains the match text (and the category agrees, where the line names one). */
-export function lineProducts(line: Pick<KitTemplateLine, 'match'> & { category?: Category }, products: ProductLite[]): ProductLite[] {
+type LineLite = Pick<KitTemplateLine, 'match'> & Partial<Pick<KitTemplateLine, 'category' | 'genericId' | 'productId' | 'substitution' | 'listedProductIds'>>
+
+/** v5: products whose name contains the match text (and the category agrees, where the line names one). */
+const nameMatches = (line: LineLite, products: ProductLite[]) => {
   const m = line.match.toLowerCase()
-  return products.filter((p) => !p.archived && p.name.toLowerCase().includes(m) && (!line.category || p.category === line.category))
+  return products.filter((p) => !p.archived && !p.mergedInto && p.name.toLowerCase().includes(m) && (!line.category || p.category === line.category))
+}
+
+/**
+ * Products a template line accepts, in order of preference. v6 resolution order (C8):
+ *  1. the line names a product: that product only when exact (and always for implants, components,
+ *     biomaterials and medicines), plus the listed ones when listed, plus its generic's variants when any equivalent;
+ *  2. the line lists products: those;
+ *  3. the line names a generic item: every product filed under it (traceable categories excepted),
+ *     plus v5 name matches that are not filed under a different generic;
+ *  4. otherwise the v5 name match, unchanged.
+ * `opts.prefer` puts a product first (the dentist's usual one); `opts.only` narrows to a dentist's own exact or listed choice.
+ */
+export function lineProducts(line: LineLite, products: ProductLite[], opts: { prefer?: string; only?: string[] } = {}): ProductLite[] {
+  const live = products.filter((p) => !p.archived && !p.mergedInto && (!line.category || p.category === line.category))
+  const byId = (id: string) => live.find((p) => p.id === id)
+  let out: ProductLite[]
+  if (line.productId) {
+    const named = byId(line.productId)
+    const sub = named && TRACEABLE_CATEGORIES.includes(named.category) ? 'exact' : (line.substitution ?? 'exact')
+    if (!named) out = []
+    else if (sub === 'exact') out = [named]
+    else if (sub === 'listed') out = [named, ...(line.listedProductIds ?? []).map(byId).filter((p): p is ProductLite => !!p && !TRACEABLE_CATEGORIES.includes(p.category))]
+    else {
+      const g = line.genericId ?? named.genericId
+      out = [named, ...live.filter((p) => p.id !== named.id && !!g && p.genericId === g && !TRACEABLE_CATEGORIES.includes(p.category))]
+    }
+  } else if (line.substitution === 'listed' && line.listedProductIds?.length) {
+    out = line.listedProductIds.map(byId).filter((p): p is ProductLite => !!p)
+  } else if (line.genericId) {
+    const filed = live.filter((p) => p.genericId === line.genericId && !TRACEABLE_CATEGORIES.includes(p.category))
+    const named = nameMatches(line, products).filter((p) => !p.genericId || p.genericId === line.genericId)
+    out = [...filed, ...named.filter((p) => !filed.includes(p))]
+  } else return nameMatches(line, products)
+  out = [...new Set(out)]
+  if (opts.only?.length) out = out.filter((p) => opts.only!.includes(p.id))
+  if (opts.prefer) out = [...out.filter((p) => p.id === opts.prefer), ...out.filter((p) => p.id !== opts.prefer)]
+  return out
+}
+
+/** v6: the dentist's usual product for a line, and whether they accept others (Settings > My usual products). */
+export function preferenceFor(
+  line: LineLite, prefs: { userId: string; genericId: string; productId: string; substitution: Substitution; listedProductIds?: string[] }[] | undefined, clinicianId: string | undefined,
+): { prefer?: string; only?: string[] } {
+  if (!line.genericId || !clinicianId || !prefs?.length || line.productId) return {}
+  const p = prefs.find((x) => x.userId === clinicianId && x.genericId === line.genericId)
+  if (!p) return {}
+  if (p.substitution === 'exact') return { prefer: p.productId, only: [p.productId] }
+  if (p.substitution === 'listed') return { prefer: p.productId, only: [p.productId, ...(p.listedProductIds ?? [])] }
+  return { prefer: p.productId }
 }
 
 /** Build the seeded templates from the standard kits, taking each line's mode from the products it matches. */
