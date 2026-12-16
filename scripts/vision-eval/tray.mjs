@@ -178,7 +178,7 @@ const report = {
 }
 writeFileSync(join(OUT, 'tray-report.json'), JSON.stringify(report, null, 1))
 writeFileSync(join(OUT, 'tray-rows.json'), JSON.stringify(rows, null, 1))
-const short = (t) => t.split(' ').map((w) => w[0]).join('').toUpperCase()
+const short = (t) => t.replace(/[()]/g, '').split(' ').map((w, i) => (i === 0 ? w.slice(0, 2) : w[0])).join('').toUpperCase()
 const md = [
   `# Tray check evaluation (${ADAPTER})`, '',
   `${TREATMENTS.length} treatment types, ${report.cases} trays (${realCount} real). Seed ${SEED}. Mock numbers prove the harness only.`, '',

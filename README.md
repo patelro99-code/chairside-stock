@@ -2,7 +2,9 @@
 
 Stock-taking and ordering for UK dental practices, built for phones at the chairside. A local-first PWA: data lives on the device (Dexie / IndexedDB) and syncs through an outbox. Demo mode only: all data is seeded on the device and no real supplier or patient system is touched.
 
-Stack: Vite, React 19, TypeScript, Dexie, plain CSS tokens, Supabase SQL migrations (not applied anywhere yet), Vitest.
+Stack: Vite, React 19, TypeScript, Dexie, plain CSS tokens, Supabase SQL migrations (not applied anywhere yet), Vitest. One self-hosted OFL font (Manrope, `public/fonts`).
+
+**v5, the chairside flow:** nurses tap **Done** when a patient leaves and the treatment's kit comes off stock; one question ("Anything extra or not used?") catches the differences. Top-up shelves (gloves, bibs) get a weekly 30-second check instead of per-patient logging, and traceable items (implants, bone, medicines) are always scanned. See `docs/v5-chairside-flow.md`.
 
 ## Setup
 
@@ -27,13 +29,13 @@ All names are made up.
 
 | Id | Person | Role | Main jobs |
 |---|---|---|---|
-| u-nurse | Amy | nurse | Scan, requests to fill, move stock, book deliveries in |
+| u-nurse | Amy | nurse | Today (Done + end check), top-up shelves, requests to fill, Scan, deliveries |
 | u-nurse2 | Ben | nurse (both sites) | Same as Amy |
-| u-dentist | Dr Shah | dentist | Request item, my requests, sign off clinical swaps |
+| u-dentist | Dr Shah | dentist | Request item (basket), my requests with live status, sign off clinical swaps |
 | u-assoc | Dr Okafor | visiting associate | Request item |
-| u-pm | Priya | practice manager | Approve orders, running low, spend, changes to check |
-| u-fin | Sam | finance lead | Invoices to pay, statement check, bills CSV |
-| u-owner | Owner | owner | Large approvals, owner reports |
+| u-pm | Priya | practice manager | Approve orders (basket under £250), order tracking, kit suggestions, running low, spend |
+| u-fin | Sam | finance lead | Invoices to pay (pay matched ones together), statement check, bills CSV |
+| u-owner | Owner | owner | Large approvals, weekly summary, owner reports |
 
 **Suppliers** (in the "Supplier demo" group of the switcher; both suppliers are fictional):
 
@@ -56,9 +58,9 @@ Real UK suppliers appear in the directory only, with their portal switched off a
 ## Tests
 
 ```bash
-npm test                                   # all 216 tests (Vitest)
+npm test                                   # all 315 tests (Vitest)
 npx vitest run src/test/order-loop.test.ts # one file
-npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0005 in-process)
+npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0006 in-process)
 npm run build                              # type check (tsc -b) and production build
 npm run lint                               # oxlint
 ```
@@ -69,12 +71,14 @@ Phone-size click-through with screenshots (uses the pre-installed Playwright):
 npx vite --port 5199 &
 node scripts/v3-click-through.cjs /tmp/shots     # v3 screens
 node scripts/v4-click-through.cjs /tmp/v4-shots  # v4: start choice, install, levels, identify by photo
+node scripts/v5-click-through.cjs after /tmp/v5/after  # v5: chairside screens, plus taps and seconds (timings.json)
 ```
 
 Photo-check evaluation (synthetic photos; see `docs/v4-eval/`):
 
 ```bash
 node scripts/vision-eval/run.mjs --adapter mock         # or fingerprint
+node scripts/vision-eval/tray.mjs                       # v5 tray check: booking prior + photo, gate report in scripts/vision-eval/out/
 ```
 
 ## Where things are
@@ -87,4 +91,6 @@ node scripts/vision-eval/run.mjs --adapter mock         # or fingerprint
 - `src/supplier/`: the supplier portal. It may only use `src/lib/supplierPortal.ts` (a test enforces this).
 - `supabase/migrations/`: SQL schema, RLS and supplier functions. Not applied to any project. See `docs/v3-supplier-network.md` for a known issue in 0003.
 - `docs/v3-supplier-network.md`: what v3 changed, the design decisions, and what still needs a go-ahead.
+- `src/lib/backflush.ts`, `topup.ts`, `kits.ts`, `tray.ts`, `trayCheck.ts`, `kitLearning.ts`, `feeds.ts`: the v5 chairside flow (pure functions where possible). `src/ui/kit.tsx`: the v5 design components.
+- `docs/v5-chairside-flow.md`: v5: the three kinds of stock, backflushing, the tray check's Bayes rule and its measured limits, AI rules A1-A11 and where each is enforced and tested, every screen, screenshots, taps, mismatches.
 - `docs/v4-onboarding-ai.md`: v4 (start modes, installers, forecasting, photo checks): the AI rules and where they are enforced, eval results, costs needing a go-ahead, draft DPIA notes.
