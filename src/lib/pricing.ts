@@ -217,6 +217,12 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultMax: 10,
   matchTolerancePence: 100,
   ownerPaymentOverPence: 250000,
+  // v4: learning levels and AI photo checks
+  levelPolicy: 'ask',
+  autoSmallPct: 20,
+  serviceLevel: {},
+  reviewPeriodDays: 7,
+  visionMonthlyCap: 500,
 }
 
 // ---------- invoice matching (three-way: PO, goods received, invoice) ----------

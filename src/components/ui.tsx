@@ -55,7 +55,7 @@ export function locationPath(locations: Location[] | undefined, id: string | und
   return parts.join(' › ')
 }
 
-export function LocationPicker({ value, onChange, kinds = ['shelf', 'cupboard', 'room'], label }: {
+export function LocationPicker({ value, onChange, kinds = ['shelf', 'drawer', 'cupboard', 'room'], label }: {
   value?: string; onChange: (id: string) => void; kinds?: Location['kind'][]; label?: string
 }) {
   const locations = useLiveQuery(() => db.locations.toArray(), [])

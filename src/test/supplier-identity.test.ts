@@ -84,7 +84,7 @@ describe('database upgrade', () => {
     old.close()
     const upgraded = new ChairsideDB(name)
     await upgraded.open()
-    expect(upgraded.verno).toBe(5)
+    expect(upgraded.verno).toBe(6)
     expect(await upgraded.pos.get('po-old')).toMatchObject({ ref: 'OLD-1', status: 'sent' })
     expect(await upgraded.movements.get('mv-old')).toMatchObject({ qty: 3 })
     expect(await upgraded.outbox.count()).toBe(1)

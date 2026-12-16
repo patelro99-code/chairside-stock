@@ -13,6 +13,8 @@ import { ReadinessCard, TomorrowRow, useReadiness, READINESS_ROLES } from './Tom
 import type { Role } from '../lib/types'
 import { ChangesCard, useChanges } from '../components/Changes'
 import { loadClinicExtras } from './data'
+import { StartChoice } from './Start'
+import { getPracticeSetup } from '../lib/setup'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -74,6 +76,7 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
   const manager = role === 'manager' || role === 'owner'
   const payer = role === 'finance' || role === 'owner'
   const rows = [
+    x?.install && (manager || role === 'nurse') ? <Todo key="install" to="/install" icon="box" tone="urgent" title="Install in progress" sub={x.install} /> : null,
     READINESS_ROLES.includes(role) && tomorrow?.r.appointments.length ? <TomorrowRow key="tmrw" view={tomorrow} /> : null,
     role === 'dentist' || role === 'associate' ? <Todo key="mine" to="/my-requests" icon="list" title={t.myOpen ? `${plural(t.myOpen, 'request')} on the way` : 'My requests'} sub={t.myOpen ? 'See who is bringing them' : 'Nothing on the way'} count={t.myOpen || undefined} /> : null,
     manager && t.ordersToApprove ? <Todo key="ord" to="/approve" icon="check" tone="urgent" title={`${plural(t.ordersToApprove, 'order')} to approve`} sub="Best prices already found" count={t.ordersToApprove} /> : null,
@@ -100,8 +103,10 @@ export function Home() {
   const tomorrow = useReadiness(siteId)
   const clinician = user?.role === 'dentist' || user?.role === 'associate'
   const changes = useChanges({ clinicalOnly: clinician })
-  if (!user) return null
+  const setup = useLiveQuery(() => getPracticeSetup(), [])
+  if (!user || !setup) return null
   const role = user.role
+  if (setup.status === 'not_started' && (role === 'manager' || role === 'owner')) return <StartChoice />
   if (wide && (role === 'manager' || role === 'owner' || role === 'finance')) return <Desk />
   return (
     <div className="screen">

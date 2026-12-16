@@ -106,11 +106,12 @@ export async function suggestions(user?: User): Promise<Suggestion[]> {
 
 /** v3 to-dos: supplier price lists waiting, and agreed returns to hand over at this site. */
 export async function loadClinicExtras(user: User | undefined, siteId: string) {
-  if (!user) return { priceLists: 0, returnsToSend: 0, returnPoId: '' }
+  if (!user) return { priceLists: 0, returnsToSend: 0, returnPoId: '', install: '' }
   const [proposals, returns, pos] = await Promise.all([
     db.priceProposals.where('status').equals('pending').toArray(), db.returns.where('status').equals('authorised').toArray(), db.pos.where('siteId').equals(siteId).toArray(),
   ])
   const here = new Set(pos.map((p) => p.id))
   const mine = returns.filter((r) => here.has(r.poId))
-  return { priceLists: proposals.length, returnsToSend: mine.length, returnPoId: mine[0]?.poId ?? '' }
+  const install = (await db.installSessions.toArray()).find((s) => s.siteId === siteId && s.status !== 'complete')
+  return { priceLists: proposals.length, returnsToSend: mine.length, returnPoId: mine[0]?.poId ?? '', install: install ? `Status: ${install.status}` : '' }
 }

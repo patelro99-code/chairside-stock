@@ -2,7 +2,7 @@
 // Every status change in the app goes through `assertTransition`, so an illegal jump
 // (e.g. paying an unmatched invoice, or receiving an order that was never sent) fails loudly.
 
-import type { InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
+import type { InstallStatus, InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
 
 export class TransitionError extends Error {}
 
@@ -55,6 +55,14 @@ export const RETURN_FLOW: Graph<ReturnStatus> = {
   collected: ['credited'],
   credited: [],
   rejected: [],
+}
+
+/** v4: an install session. Mirrored by the install_session_transition_ok() trigger in 0005_onboarding_ai.sql. */
+export const INSTALL_FLOW: Graph<InstallStatus> = {
+  planned: ['capturing'],
+  capturing: ['reviewing'],
+  reviewing: ['capturing', 'complete'],
+  complete: [],
 }
 
 export const PAYMENT_FLOW: Graph<Payment['status']> = {

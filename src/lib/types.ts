@@ -4,7 +4,7 @@
 
 export type Role = 'nurse' | 'dentist' | 'associate' | 'manager' | 'finance' | 'owner'
 
-export type LocationKind = 'practice' | 'site' | 'room' | 'cupboard' | 'shelf'
+export type LocationKind = 'practice' | 'site' | 'room' | 'cupboard' | 'shelf' | 'drawer'
 
 export interface Location {
   id: string
@@ -91,12 +91,19 @@ export interface SupplierItem {
   stockUpdatedAt?: string
 }
 
+/** Who set a stock level. Absent on rules written before v4: they count as 'practice'. */
+export type LevelSource = 'installer' | 'practice' | 'suggested' | 'default'
+
 export interface StockLevelRule {
   id: string
   locationId: string // usually a cupboard or shelf
   productId: string
   min: number
   max: number
+  /** v4: who set it. 'suggested' = a person accepted the app's suggestion (or the practice's auto-small policy applied it). */
+  source?: LevelSource
+  setBy?: string
+  setAt?: string
 }
 
 export interface Batch {
@@ -151,6 +158,8 @@ export interface OrderLine {
   receivedUnits?: number
   /** The supplier back-ordered this line; expected by this date. */
   backorderedUntil?: string
+  /** v4: why the app suggested this line, in plain words, e.g. "Runs out in about 5 days; delivery takes 2". */
+  reason?: string
 }
 
 /** One PO per supplier per site. */
@@ -408,7 +417,19 @@ export interface Settings {
   /** Demo switch: make the next mock email or payment fail, to show recovery. */
   simulateEmailFailure?: boolean
   simulatePaymentFailure?: boolean
+  /** v4: what happens to the app's level suggestions. 'ask' = a person decides each one. */
+  levelPolicy: LevelPolicy
+  /** With levelPolicy 'auto_small', changes up to this percentage apply themselves (never for clinical categories). */
+  autoSmallPct: number
+  /** Chance of not running out between deliveries, per category (0.95 = 95%). Missing categories use the defaults. */
+  serviceLevel: Partial<Record<Category, number>>
+  /** How often stock is checked and ordered, in days. */
+  reviewPeriodDays: number
+  /** AI photo checks allowed per calendar month (photos). 0 = none. */
+  visionMonthlyCap: number
 }
+
+export type LevelPolicy = 'ask' | 'auto_small' | 'off'
 
 export interface AuditEntry {
   id: string
@@ -419,8 +440,8 @@ export interface AuditEntry {
   entityId: string
   detail?: string
   at: string
-  /** 'supplier' when a supplier portal user did it. Absent for practice staff, so older chains still verify. */
-  actorKind?: 'practice' | 'supplier'
+  /** 'supplier' when a supplier portal user did it, 'installer' for Chairside Stock install staff. Absent for practice staff, so older chains still verify. */
+  actorKind?: 'practice' | 'supplier' | 'installer'
   /** Position in this device's chain, and a hash over the previous hash plus this entry. Editing any entry breaks the chain. */
   seq?: number
   prevHash?: string
@@ -562,10 +583,187 @@ export interface StocktakeSession {
 export interface AppNotification {
   id: string
   audience: string
-  kind: 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
+  kind: 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
   text: string
   poId?: string
   at: string
   readAt?: string
   action?: boolean
+}
+
+// ---------- v4: onboarding, learning stock and photos ----------
+
+export type SetupMode = 'install_assisted' | 'install_self' | 'as_you_go'
+export type LevelsAtStart = 'installers' | 'practice' | 'learn'
+
+/** How the practice chose to start. One row per practice (id 'setup'). Both answers can be changed later. */
+export interface PracticeSetup {
+  id: string
+  practiceId: string
+  mode: SetupMode
+  levelsAtStart: LevelsAtStart
+  status: 'not_started' | 'in_progress' | 'live'
+  startedAt?: string
+  liveAt?: string
+  updatedBy?: string
+}
+
+/** Chairside Stock's own install staff. Not practice staff and not supplier users: they reach a practice only through an InstallGrant. */
+export interface InstallerUser { id: string; name: string }
+
+export type InstallScope = 'locations' | 'capture' | 'opening_counts' | 'levels'
+
+export interface InstallGrant {
+  id: string
+  practiceId: string
+  siteIds: string[]
+  installerIds: string[]
+  grantedBy: string
+  startsAt: string
+  expiresAt: string
+  /** What the installers may do. The command names one scope; a grant here carries a list so one grant can cover an install day. */
+  scopes: InstallScope[]
+  revokedAt?: string
+  revokedBy?: string
+}
+
+export type InstallStatus = 'planned' | 'capturing' | 'reviewing' | 'complete'
+
+export interface InstallChecklist { access: boolean; dpa: boolean; paperwork: boolean; labels: boolean; wifi: boolean }
+
+export interface InstallSession {
+  id: string
+  practiceId: string
+  siteId: string
+  mode: 'assisted' | 'self'
+  status: InstallStatus
+  /** room id -> person id (installer or practice user). */
+  assignments: Record<string, string>
+  /** Soft locks: location id -> who is capturing it now. A lock older than LOCK_MINUTES lapses. */
+  locks: Record<string, { by: string; at: string }>
+  checklist: InstallChecklist
+  /** Unassigned label codes printed for this install (CSLOC:<code>). */
+  labels: string[]
+  grantId?: string
+  createdBy: string
+  createdAt: string
+  startedAt?: string
+  completedAt?: string
+  version: number
+}
+
+export type PhotoQuality = 'ok' | 'blurry' | 'dark' | 'partial'
+
+/** A shelf, drawer or cupboard photo taken during an install or a stock-take. The image itself is in photos (device only until uploaded). */
+export interface CapturePhoto {
+  id: string
+  practiceId: string
+  siteId: string
+  locationId: string
+  sessionId?: string
+  blobId: string
+  kind: 'overview' | 'shelf'
+  width?: number
+  height?: number
+  bytes?: number
+  quality: PhotoQuality
+  personalDataSuspected?: boolean
+  status: 'queued' | 'uploaded' | 'analysed' | 'excluded'
+  /** Storage path once uploaded: <practiceId>/<sessionId>/<id>.jpg */
+  storagePath?: string
+  takenBy: string
+  takenAt: string
+  /** Shelf photos are deleted after 90 days (DPIA). */
+  deleteAfter: string
+}
+
+export interface VisionBox { x: number; y: number; w: number; h: number }
+
+/** One thing the photo check thinks it saw. Draft until a person confirms it. */
+export interface Detection {
+  id: string
+  photoId: string
+  sessionId?: string
+  locationId: string
+  productId: string | null
+  suggestedName: string
+  brand?: string
+  ref?: string
+  packsVisible: number
+  unitsEstimate: number
+  unitsAreEstimate: boolean
+  confidence: number
+  box?: VisionBox
+  lot?: string
+  expiry?: string
+  status: 'draft' | 'confirmed' | 'rejected'
+  confirmedProductId?: string
+  confirmedQty?: number
+  confirmedBy?: string
+  confirmedAt?: string
+}
+
+/** A product-only crop the practice confirmed, used to recognise the same product next time. */
+export interface ProductReference {
+  id: string
+  practiceId: string
+  productId: string
+  blobId?: string
+  /** Small image fingerprint (unit vector) for nearest-neighbour matching on the device. */
+  embedding: number[]
+  hash: string
+  sourcePhotoId?: string
+  createdBy: string
+  createdAt: string
+}
+
+export type SuggestionStatus = 'open' | 'accepted' | 'changed' | 'dismissed' | 'auto_applied' | 'undone' | 'skipped' | 'set'
+
+/** A suggested change to a product's levels at a site, or the record that the as-you-go question was answered. */
+export interface LevelSuggestion {
+  id: string
+  practiceId: string
+  siteId: string
+  productId: string
+  /** 'forecast' = the app learned it; 'prompt' = the first-scan question (status 'set' or 'skipped'). */
+  origin: 'forecast' | 'prompt'
+  currentMin?: number
+  currentMax?: number
+  min: number
+  max: number
+  /** Plain reason, e.g. "You use about 1 a week and delivery takes 3 days." */
+  reason: string
+  status: SuggestionStatus
+  createdAt: string
+  decidedBy?: string
+  decidedAt?: string
+  /** The rule the decision wrote, and what it was before, so Undo can put it back. */
+  ruleId?: string
+  previous?: { min: number; max: number; source?: LevelSource } | null
+}
+
+export interface VisionUsage {
+  id: string
+  practiceId: string
+  /** YYYY-MM */
+  month: string
+  photos: number
+  costUnits: number
+  provider: string
+  outcome: 'ok' | 'invalid' | 'error' | 'refused_cap' | 'off'
+  at: string
+  by: string
+}
+
+/** Device-only cache of the latest forecast per product and site. Never synced: it is derived from the ledger. */
+export interface DemandEstimate {
+  key: string
+  siteId: string
+  productId: string
+  perDay: number
+  sdPerDay: number
+  method: 'ewma' | 'croston' | 'prior'
+  days: number
+  observations: number
+  computedAt: string
 }

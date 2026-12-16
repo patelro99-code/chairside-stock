@@ -56,7 +56,7 @@ export function Stocktake() {
   async function onScan(code: string) {
     const r = await resolveScan(code)
     if (r.kind === 'location') {
-      if (r.location.kind !== 'shelf' && r.location.kind !== 'cupboard') { toast('Scan a shelf or cupboard label'); return }
+      if (r.location.kind !== 'shelf' && r.location.kind !== 'drawer' && r.location.kind !== 'cupboard') { toast('Scan a shelf, drawer or cupboard label'); return }
       await openShelf(r.location); toast(`Counting ${r.location.name}`); return
     }
     if (!shelf) { toast('Scan the shelf label first'); return }
@@ -107,7 +107,7 @@ export function Stocktake() {
           <p className="muted">1. Scan the QR label on the shelf. 2. Scan each product, or adjust the counts. 3. Save.</p>
           <Scanner onScan={onScan} hint="Scan shelf QR (or type CSLOC:code)" />
           <div className="card">
-            <LocationPicker label="Or pick the shelf" kinds={['shelf', 'cupboard']} onChange={(id) => { const l = locations?.find((x) => x.id === id); if (l) openShelf(l) }} />
+            <LocationPicker label="Or pick the shelf" kinds={['shelf', 'drawer', 'cupboard']} onChange={(id) => { const l = locations?.find((x) => x.id === id); if (l) openShelf(l) }} />
           </div>
         </div>
       ) : (
