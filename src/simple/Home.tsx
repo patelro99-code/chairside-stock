@@ -17,7 +17,11 @@ import { StartChoice } from './Start'
 import { KitLearningCard, LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
 import { TodayFeed } from './Today'
-import { useShelves } from './Shelves'
+import { ShelvesRail, useShelves } from './Shelves'
+import { OrdersRail } from './Track'
+import { RequestTrackList } from '../pages/Request'
+import { WeekCard } from './Owner'
+import { loadOwnerReports } from '../lib/ownerReports'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -120,19 +124,36 @@ export function Home() {
   if (setup.status === 'not_started' && (role === 'manager' || role === 'owner')) return <StartChoice />
   if (wide && (role === 'manager' || role === 'owner' || role === 'finance')) return <Desk />
   return (
-    <div className="screen">
+    <div className={`screen home-${role}`}>
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
+      {role === 'owner' ? <OwnerWeek /> : null}
       {new Date().getHours() >= TONIGHT_FROM_HOUR ? <TonightCard view={tomorrow} role={role} /> : <ReadinessCard view={tomorrow} role={role} />}
       {boss ? <KitLearningCard siteIds={user.siteIds} /> : null}
       {boss ? <SuggestionCard siteIds={user.siteIds} /> : null}
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
-      {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
-      {role === 'nurse' ? <Link to="/scan" className="btn xl primary block hero-btn"><Icon name="scan" size={30} /> Scan</Link> : null}
-      {role === 'nurse' ? <TodayFeed siteId={siteId} /> : null}
+      {clinician ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
+      {clinician ? <DentistList /> : null}
+      {role === 'nurse' ? <TodayFeed siteId={siteId} limit={3} /> : null}
+      {role === 'nurse' ? <ShelvesRail siteId={siteId} /> : null}
+      {boss ? <OrdersRail /> : null}
       {role === 'nurse' ? <NurseHome siteId={siteId} /> : null}
-      {role === 'nurse' ? <div style={{ height: 8 }} /> : null}
       <TodoList role={role} siteId={siteId} />
     </div>
   )
+}
+
+/** Dentist home: "My list", the open requests with a live tracker each. */
+function DentistList() {
+  return (
+    <section className="my-list" data-testid="my-list">
+      <h2 className="s-h2">My list</h2>
+      <RequestTrackList openOnly limit={4} />
+    </section>
+  )
+}
+
+function OwnerWeek() {
+  const r = useLiveQuery(() => loadOwnerReports(), [])
+  return r ? <WeekCard lines={r.week.lines} /> : null
 }

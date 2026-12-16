@@ -68,7 +68,7 @@ export function StatusTracker({ steps, headline, tone, label }: { steps: TrackSt
       <p className="tracker-head">{headline}</p>
       <div className="tracker-bar" role="progressbar" aria-label={label ?? headline} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ transform: `scaleX(${pct / 100})` }} /></div>
       <ol className="tracker-steps">
-        {steps.map((s) => <li key={s.label} className={s.state} aria-current={s.state === 'now' ? 'step' : undefined}>{s.label}</li>)}
+        {steps.map((s) => <li key={s.label} className={`step-${s.state}`} aria-current={s.state === 'now' ? 'step' : undefined}>{s.label}</li>)}
       </ol>
     </div>
   )

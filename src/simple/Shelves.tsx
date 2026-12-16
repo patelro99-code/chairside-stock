@@ -13,7 +13,7 @@ import { useCan, useToast } from '../components/ui'
 import { confidenceWord, DEMO_NOTE, isSimulated, prefillUnits, RETAKE_MESSAGE, runVision, VisionError, type VisionCandidate } from '../lib/vision'
 import { preparePhoto } from '../lib/imagePrep'
 import { haptic } from '../lib/feedback'
-import { ActionBar, BottomSheet, EmptyState, ProductPic, Stepper, SureWord } from '../ui/kit'
+import { ActionBar, BottomSheet, EmptyState, ProductPic, Rail, RailItem, Stepper, SureWord } from '../ui/kit'
 import type { Location, Product } from '../lib/types'
 
 export interface ShelvesView { shelves: (ShelfStatus & { room: string; due: boolean })[]; products: Map<string, Product>; day: number }
@@ -172,5 +172,25 @@ export function ShelfCheckPage() {
       </div>
       <ActionBar label={changed ? 'Save count' : 'Looks right'} summary={changed ? `${changed} changed` : undefined} onClick={save} busy={busy} />
     </div>
+  )
+}
+
+/** Nurse home rail: each surgery's top-up shelf and how full it is, swipe sideways. Lowest first. */
+export function ShelvesRail({ siteId }: { siteId: string }) {
+  const v = useShelves(siteId)
+  if (!v?.shelves.length) return null
+  const list = [...v.shelves].sort((a, b) => a.fraction - b.fraction)
+  return (
+    <Rail title="Top-up shelves" action={<Link to="/shelves" className="link-btn">See all</Link>}>
+      {list.map((s) => (
+        <RailItem key={s.shelf.id}>
+          <Link to={s.due ? `/shelves/${s.shelf.id}/check` : '/shelves'} className={`v-card shelf-mini${s.belowHalf ? ' low' : ''}`} data-testid="shelf-mini">
+            <b>{s.room}</b>
+            <small>{Math.round(s.fraction * 100)}% full{s.due ? ' · check due' : ''}</small>
+            <Fullness fraction={s.fraction} />
+          </Link>
+        </RailItem>
+      ))}
+    </Rail>
   )
 }

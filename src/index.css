@@ -602,8 +602,8 @@ a.v-card:active, button.v-card:active { transform: scale(0.985); }
 .tracker.tone-go .tracker-bar span { background: var(--go); } .tracker.tone-bad .tracker-bar span { background: var(--bad); }
 .tracker-steps { display: flex; list-style: none; padding: 0; margin: 8px 0 0; gap: 4px; }
 .tracker-steps li { flex: 1; font-size: 0.85rem; color: var(--muted); font-weight: 600; }
-.tracker-steps li.done { color: var(--ink); }
-.tracker-steps li.now { color: var(--brand-deep); font-weight: 800; }
+.tracker-steps li.step-done { color: var(--ink); }
+.tracker-steps li.step-now { color: var(--brand-deep); font-weight: 800; }
 
 /* bottom sheet */
 .v-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(20, 21, 26, 0.45); display: flex; align-items: flex-end; justify-content: center; animation: fade var(--t-mid) ease-out; }
@@ -725,3 +725,83 @@ html.glove .v-chip { min-height: 56px; }
 .sure-word.w-sure { color: var(--go-text); }
 .sure-word.w-probably { color: var(--wait-text); }
 .sure-word.w-check { color: var(--bad-text); }
+
+/* v5 M8: role feeds */
+.screen.has-action { padding-bottom: 8px; }
+.action-note { margin: 0; font-size: 0.95rem; color: var(--muted); background: var(--card); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow); }
+
+/* bottom nav: up to four tabs, More opens a sheet, nurses get a floating Scan button */
+.bottomnav .nav-more { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; padding: 10px 2px;
+  border: 0; background: none; color: var(--muted); font-size: 0.78rem; font-weight: 600; border-radius: 16px; box-shadow: none; }
+.bottomnav .nav-more.active { color: var(--brand-deep); }
+.bottomnav .nav-more.active .ico { background: var(--brand-soft); }
+html.glove .bottomnav .nav-more { min-height: 72px; }
+.scan-fab { position: fixed; right: max(18px, calc(50% - 300px)); bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 11; display: inline-flex; align-items: center; gap: 10px;
+  min-height: 64px; padding: 0 24px 0 20px; border-radius: var(--pill); background: var(--brand); color: var(--brand-ink); font-weight: 800; font-size: 1.15rem; text-decoration: none;
+  box-shadow: 0 12px 28px rgba(79, 47, 224, 0.42); transition: transform var(--t-fast) var(--ease); }
+.scan-fab:active { transform: scale(0.96); }
+.scan-fab:focus-visible { outline: 3px solid var(--brand-deep); outline-offset: 3px; }
+html.glove .scan-fab { min-height: 76px; font-size: 1.25rem; }
+.home-nurse { padding-bottom: 72px; }
+
+/* dentist: discipline chips, picture tiles and the basket */
+.tile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 16px; }
+.pick-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-height: 172px; padding: 14px; text-align: left;
+  border: 2px solid transparent; border-radius: var(--radius); background: var(--card); box-shadow: var(--shadow); color: var(--ink); font-weight: 400; }
+.pick-tile b { font-size: 1.05rem; font-weight: 750; line-height: 1.2; }
+.pick-tile small { color: var(--muted); font-size: 0.95rem; }
+.pick-tile.in { border-color: var(--brand); }
+.pick-tile:active { transform: scale(0.98); }
+.tile-add, .tile-qty { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.tile-add { background: var(--surface); color: var(--ink); }
+.tile-qty { background: var(--brand); color: var(--brand-ink); font-weight: 800; font-size: 1.1rem; }
+.pick-row { display: flex; align-items: center; gap: 12px; }
+.pick-row > span { flex: 1; }
+.basket-strip { display: grid; gap: 8px; background: var(--card); border-radius: 18px; padding: 10px 12px; box-shadow: var(--shadow); }
+.basket-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.basket-item { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 12px; border-radius: var(--pill); background: var(--brand-soft); color: var(--brand-deep); font-weight: 700; font-size: 0.95rem; }
+.basket-item button { min-height: 36px; width: 36px; padding: 0; border-radius: 50%; border: 0; background: var(--card); font-weight: 800; }
+.switch-row.compact { min-height: 52px; padding: 6px 10px; box-shadow: none; border: 0; background: var(--surface); }
+
+/* tracking cards (orders, my requests) */
+.track-card { flex-direction: column; align-items: stretch !important; }
+.track-card .v-card-head { width: 100%; }
+.track-items { color: var(--muted); font-size: 1rem; margin-top: 6px; }
+.track-card.compact .tracker-steps { display: none; }
+.rail-item .track-card { align-items: stretch !important; }
+.shelf-mini { flex-direction: column; align-items: stretch !important; gap: 6px; min-height: 112px; }
+.shelf-mini b { font-size: 1.1rem; }
+.shelf-mini small { color: var(--muted); }
+.shelf-mini.low small { color: var(--wait-text); font-weight: 700; }
+
+/* owner: weekly summary */
+.week-card { background: var(--ink) !important; color: var(--bg) !important; margin: 4px 0 14px; }
+.week-card .eyebrow { margin: 0 0 6px; font-size: 0.85rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #CFC6FF; }
+.week-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.week-lines li { font-size: 1.15rem; font-weight: 700; }
+.week-lines li:first-child { font-size: 1.5rem; font-weight: 800; }
+.basket-items { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.basket-item { flex: none; }
+.bottomnav .nav-more, .bottomnav .nav-more .nav-label { font-weight: 600; }
+.rail-head h2 { white-space: nowrap; }
+
+/* v5 M8: welcome screens, a bold hero per role */
+.welcome { justify-content: flex-end; text-align: left; padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.welcome-art { width: 100%; height: 42vh; max-height: 340px; border-radius: 32px; margin: 0 0 28px; background: var(--brand); color: var(--brand-ink);
+  background-image: radial-gradient(circle at 80% 20%, rgba(255,255,255,0.22) 0 18%, transparent 19%), radial-gradient(circle at 12% 88%, rgba(43,217,160,0.55) 0 22%, transparent 23%); }
+.w-nurse .welcome-art { background-color: var(--ink); color: var(--go); }
+.w-finance .welcome-art { background-color: var(--go); color: var(--go-ink); }
+.welcome-step { margin: 0 0 6px !important; font-size: 0.95rem !important; font-weight: 800; color: var(--brand-deep) !important; letter-spacing: 0.04em; }
+.welcome .dots { justify-content: flex-start; }
+
+/* v5 M8: desktop Command view and desk in the v5 look */
+.panel { border: 0; box-shadow: var(--shadow); padding: 16px 18px; }
+.panel header { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.panel header h2, .panel header b { font-size: 1.05rem; font-weight: 800; }
+.board-col { background: var(--bg); border-radius: 14px; }
+.board-head { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.78rem; color: var(--muted); }
+.cmd-row { border-radius: 12px; }
+@media (min-width: 1024px) {
+  .desk-tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
+  .desk-body .track-card .tracker-steps { display: flex; }
+}

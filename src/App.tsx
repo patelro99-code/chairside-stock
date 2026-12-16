@@ -42,6 +42,8 @@ import { KitsPage } from './simple/Kits'
 import { TodayPage } from './simple/Today'
 import { ShelfCheckPage, ShelvesPage } from './simple/Shelves'
 import { SupplierApp } from './supplier/SupplierApp'
+import { TrackPage } from './simple/Track'
+import { BottomSheet } from './ui/kit'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
 import { supabase } from './lib/supabase'
@@ -110,7 +112,11 @@ const MORE: MoreItem[] = [
   { to: '/implants', icon: 'tooth', title: 'Implants', sub: 'Record and trace batches', roles: FLOOR },
   { to: '/emergency', icon: 'shield', title: 'Emergency kit', sub: 'Weekly check', roles: ['nurse', 'manager', 'owner'] },
   { to: '/orders', icon: 'cart', title: 'All orders and prices', sub: 'Every order and supplier', roles: BOSS },
-  { to: '/spend', icon: 'pound', title: 'Spend', sub: 'This month at a glance', roles: ['finance'] },
+  { to: '/low', icon: 'low', title: 'Running low', sub: 'Below the level you keep', roles: BOSS },
+  { to: '/spend', icon: 'pound', title: 'Spend', sub: 'This month at a glance', roles: BOSS },
+  { to: '/scan', icon: 'scan', title: 'Scan', sub: 'Use, count or check a box', roles: [...BOSS, 'dentist', 'associate'] },
+  { to: '/move', icon: 'move', title: 'Move stock', sub: 'From one room to another', roles: ['nurse'] },
+  { to: '/goods-in', icon: 'truck', title: 'Delivered', sub: 'Check in a delivery', roles: ['finance'] },
   { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
   { to: '/owner', icon: 'pound', title: 'Owner reports', sub: 'Stock value, waste, cost per clinician', roles: BOSS },
   { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
@@ -120,58 +126,85 @@ const MORE: MoreItem[] = [
   { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
   { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
-  { to: '/today', icon: 'calendar', title: 'Today', sub: 'Appointments and their kits', roles: [...BOSS, 'dentist', 'associate', 'nurse'] },
-  { to: '/shelves', icon: 'box', title: 'Top-up shelves', sub: 'Weekly check and restock', roles: [...BOSS, 'nurse'] },
+  { to: '/today', icon: 'calendar', title: 'Today', sub: 'Appointments and their kits', roles: [...BOSS, 'dentist', 'associate'] },
+  { to: '/tomorrow', icon: 'calendar', title: 'Tomorrow', sub: 'Is every kit ready? Pick sheet', roles: [...BOSS, 'nurse'] },
+  { to: '/shelves', icon: 'box', title: 'Top-up shelves', sub: 'Weekly check and restock', roles: BOSS },
   { to: '/settings/kits', icon: 'list', title: 'Kits', sub: 'What each treatment uses', roles: [...BOSS, 'dentist', 'associate', 'nurse'] },
   { to: '/settings', icon: 'gear', title: 'Settings', sub: 'Limits, data and sync' },
 ]
 
-function More({ onWelcome }: { onWelcome: () => void }) {
+export const moreFor = (role?: Role) => MORE.filter((m) => !m.roles || (role && m.roles.includes(role)))
+
+function MoreList({ onWelcome, onPick }: { onWelcome: () => void; onPick?: () => void }) {
   const user = useUser()
   const [glove, setGlove] = useState(() => document.documentElement.classList.contains('glove'))
-  const items = MORE.filter((m) => !m.roles || (user && m.roles.includes(user.role)))
+  const items = moreFor(user?.role)
   return (
-    <div className="screen">
-      <Title>More</Title>
-      <div className="s-list">{items.map((m) => <Todo key={m.to} to={m.to} icon={m.icon} title={m.title} sub={m.sub} />)}</div>
+    <>
+      <div className="s-list" onClick={onPick}>{items.map((m) => <Todo key={m.to} to={m.to} icon={m.icon} title={m.title} sub={m.sub} />)}</div>
       <h2 className="s-h2">This phone</h2>
       <button type="button" className={`switch-row${glove ? ' on' : ''}`} aria-pressed={glove} onClick={() => { setGloveMode(!glove); setGlove(!glove) }}>
         <span><b>Glove mode</b><small>Even bigger buttons and text</small></span>
         <span className="switch" aria-hidden="true"><span /></span>
       </button>
       <div className="s-list" style={{ marginTop: 12 }}>
-        <Todo onClick={onWelcome} icon="sparkle" title="Show the welcome again" sub="A 30-second tour for your role" />
+        <Todo onClick={() => { onPick?.(); onWelcome() }} icon="sparkle" title="Show the welcome again" sub="A 30-second tour for your role" />
       </div>
       <p className="s-note">Demo version: practice data lives on this phone. Emails and payments are simulated.</p>
+    </>
+  )
+}
+
+function More({ onWelcome }: { onWelcome: () => void }) {
+  return (
+    <div className="screen">
+      <Title>More</Title>
+      <MoreList onWelcome={onWelcome} />
     </div>
   )
 }
 
-type NavItem = { to: string; icon: IconName; label: string; end?: boolean; badge?: number; hero?: boolean }
+export type NavItem = { to: string; icon: IconName; label: string; end?: boolean; badge?: number }
 
-function BottomNav() {
+/** Up to four tabs for the role, plus a floating Scan button for nurses. "More" opens a sheet. */
+export function navFor(role?: Role, badges: { open?: number; toApprove?: number; toPay?: number } = {}): { items: NavItem[]; scan: boolean } {
+  const home: NavItem = { to: '/', icon: 'home', label: 'Home', end: true }
+  if (role === 'nurse') return { items: [{ ...home, label: 'Today' }, { to: '/requests', icon: 'inbox', label: 'Requests', badge: badges.open }, { to: '/shelves', icon: 'box', label: 'Shelves' }], scan: true }
+  if (role === 'dentist' || role === 'associate') return { items: [{ ...home, label: 'My list' }, { to: '/request', icon: 'plus', label: 'Request' }, { to: '/my-requests', icon: 'list', label: 'My requests' }], scan: false }
+  if (role === 'finance') return { items: [home, { to: '/invoices', icon: 'bill', label: 'Invoices', badge: badges.toPay }, { to: '/spend', icon: 'pound', label: 'Spend' }], scan: false }
+  return { items: [home, { to: '/track', icon: 'truck', label: 'Orders' }, { to: '/approve', icon: 'check', label: 'Approve', badge: badges.toApprove }], scan: false }
+}
+
+function BottomNav({ onWelcome }: { onWelcome: () => void }) {
   const user = useUser()
   const [siteId] = useSite()
+  const [sheet, setSheet] = useState(false)
+  const { pathname } = useLocation()
   const open = useLiveQuery(async () => (await db.requests.where('siteId').equals(siteId).toArray()).filter((r) => REQUEST_OPEN.includes(r.status) && r.status !== 'out_of_stock').length, [siteId])
   const toApprove = useLiveQuery(async () => (await db.pos.toArray()).filter((p) => (p.status === 'draft' && p.lines.length) || p.status === 'pending_approval').length, [])
   const toPay = useLiveQuery(async () => (await db.invoices.toArray()).filter((i) => i.status === 'approved' || i.status === 'payment_failed').length, [])
-  const role = user?.role
-  const home: NavItem = { to: '/', icon: 'home', label: 'Home', end: true }
-  const more: NavItem = { to: '/more', icon: 'more', label: 'More' }
-  const items: NavItem[] =
-    role === 'nurse' ? [home, { to: '/requests', icon: 'inbox', label: 'Requests', badge: open }, { to: '/scan', icon: 'scan', label: 'Scan', hero: true }, { to: '/move', icon: 'move', label: 'Move stock' }, more]
-      : role === 'dentist' || role === 'associate' ? [home, { to: '/request', icon: 'plus', label: 'Request item' }, { to: '/my-requests', icon: 'list', label: 'My requests' }, more]
-        : role === 'finance' ? [home, { to: '/invoices', icon: 'bill', label: 'Invoices to pay', badge: toPay }, more]
-          : [home, { to: '/approve', icon: 'check', label: 'Approve', badge: toApprove }, { to: '/low', icon: 'low', label: 'Running low' }, { to: '/spend', icon: 'pound', label: 'Spend' }, more]
+  const { items, scan } = navFor(user?.role, { open, toApprove, toPay })
   return (
-    <nav className="bottomnav" aria-label="Main">
-      {items.map((i) => (
-        <NavLink key={i.to} to={i.to} end={i.end} className={i.hero ? 'hero' : undefined}>
-          <span className="ico"><Icon name={i.icon} size={i.hero ? 32 : 26} />{i.badge ? <span className="badge">{i.badge}</span> : null}</span>
-          <span className="nav-label">{i.label}</span>
-        </NavLink>
-      ))}
-    </nav>
+    <>
+      {scan && pathname !== '/scan' ? (
+        <Link to="/scan" className="scan-fab" aria-label="Scan"><Icon name="scan" size={30} /><span>Scan</span></Link>
+      ) : null}
+      <nav className="bottomnav" aria-label="Main">
+        {items.map((i) => (
+          <NavLink key={i.to} to={i.to} end={i.end}>
+            <span className="ico"><Icon name={i.icon} size={26} />{i.badge ? <span className="badge">{i.badge}</span> : null}</span>
+            <span className="nav-label">{i.label}</span>
+          </NavLink>
+        ))}
+        <button type="button" className={`nav-more${sheet || pathname === '/more' ? ' active' : ''}`} aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
+          <span className="ico"><Icon name="more" size={26} /></span>
+          <span className="nav-label">More</span>
+        </button>
+      </nav>
+      <BottomSheet open={sheet} onClose={() => setSheet(false)} title="More" testId="more-sheet">
+        <MoreList onWelcome={onWelcome} onPick={() => setSheet(false)} />
+      </BottomSheet>
+    </>
   )
 }
 
@@ -193,6 +226,7 @@ function ClinicShell() {
   const [, force] = useState(0)
   const role = user?.role
   if (role && !welcomed(role)) return <Welcome role={role} onDone={() => force((n) => n + 1)} />
+  const showWelcome = () => { if (role) setWelcomed(role, false); force((n) => n + 1) }
   return (
     <>
       <TopBar />
@@ -239,12 +273,13 @@ function ClinicShell() {
           <Route path="/today" element={<TodayPage />} />
           <Route path="/shelves" element={<ShelvesPage />} />
           <Route path="/shelves/:id/check" element={<ShelfCheckPage />} />
-          <Route path="/more" element={<More onWelcome={() => { if (role) setWelcomed(role, false); force((n) => n + 1) }} />} />
+          <Route path="/more" element={<More onWelcome={showWelcome} />} />
+          <Route path="/track" element={<TrackPage />} />
           <Route path="/test-labels" element={<TestLabels />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
-      <BottomNav />
+      <BottomNav onWelcome={showWelcome} />
     </>
   )
 }

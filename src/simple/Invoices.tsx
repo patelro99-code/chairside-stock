@@ -8,8 +8,10 @@ import { db } from '../lib/db'
 import { markPaidOffline, owedAfterCredits, payInvoice } from '../lib/finance'
 import { cue } from '../lib/feedback'
 import { useToast } from '../components/ui'
-import { BigTick, Empty, Icon, Problem, Title, money } from './kit'
+import { BigTick, Icon, Problem, Title, money } from './kit'
 import type { Invoice } from '../lib/types'
+import { ActionBar, EmptyState } from '../ui/kit'
+import { pounds } from '../lib/feeds'
 
 const due = (iso: string) => {
   const days = Math.round((Date.parse(iso + 'T12:00:00') - Date.now()) / 86400000)
@@ -64,11 +66,26 @@ export function InvoicesToPay() {
     const paid = invoices.filter((i) => i.status === 'paid' && !justPaid.includes(i.id)).slice(-3).reverse()
     return { pay, waiting, paid, name, owed }
   }, [justPaid.join()])
+  const toast = useToast()
+  const [busyAll, setBusyAll] = useState(false)
   if (!data) return null
+  const ready = data.pay.filter((i) => i.status === 'approved')
+  const readyPence = ready.reduce((s, i) => s + (data.owed.get(i.id)?.owedPence ?? i.totalPence), 0)
+  async function payAll() {
+    setBusyAll(true)
+    try {
+      let failed = 0
+      for (const i of ready) {
+        const r = await payInvoice(i.id, 'bank_transfer')
+        if (r.ok) setJustPaid((j) => [...j, i.id]); else failed++
+      }
+      if (failed) { cue('error'); toast(`${failed} payment${failed === 1 ? '' : 's'} didn't go through. Try those again one by one.`) } else cue('ok')
+    } catch (e) { cue('error'); toast((e as Error).message) } finally { setBusyAll(false) }
+  }
   return (
-    <div className="screen">
+    <div className={`screen${ready.length > 1 ? ' has-action' : ''}`}>
       <Title sub="Payments are simulated in this demo. No money moves.">Invoices to pay</Title>
-      {!data.pay.some((i) => i.status !== 'paid') && !justPaid.length ? <Empty icon="bill" title="Nothing to pay">Invoices appear here once the practice manager has checked them against what was delivered.</Empty> : null}
+      {!data.pay.some((i) => i.status !== 'paid') && !justPaid.length ? <EmptyState art="calendar" title="Nothing to pay">Invoices appear here once the practice manager has checked them against what was delivered.</EmptyState> : null}
       <div className="s-list">{data.pay.map((i) => <PayCard key={i.id} inv={i} owed={data.owed.get(i.id)?.owedPence ?? i.totalPence} credit={data.owed.get(i.id)?.creditPence ?? 0} supplier={data.name.get(i.supplierId) ?? ''} onPaid={() => setJustPaid((j) => [...j, i.id])} />)}</div>
       {data.waiting.length ? (
         <>
@@ -97,6 +114,10 @@ export function InvoicesToPay() {
         </>
       ) : null}
       <Link to="/finance" className="link-btn">Add an invoice or see the full ledger</Link>
+      {ready.length > 1 ? (
+        <ActionBar label={`Pay ${ready.length} matched invoices`} summary={pounds(readyPence)} busy={busyAll} onClick={payAll}
+          secondary={<p className="action-note">Each one matched its order and delivery, and the manager approved it. By bank transfer.</p>} />
+      ) : null}
     </div>
   )
 }

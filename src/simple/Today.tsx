@@ -3,6 +3,7 @@
 // used?", with "No changes" as the big default. A no-change appointment is two taps: Done, No changes.
 
 import { useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { useCan, useToast } from '../components/ui'
@@ -97,7 +98,7 @@ function AppointmentCard({ a, view, onDone, onOpen, onTray }: { a: Appointment; 
 }
 
 /** The nurse's day: every appointment at this site, in time order. */
-export function TodayFeed({ siteId, date }: { siteId: string; date?: string }) {
+export function TodayFeed({ siteId, date, limit }: { siteId: string; date?: string; limit?: number }) {
   const view = useToday(siteId, date)
   const toast = useToast()
   const [open, setOpen] = useState<{ id: string; started: number; taps: number }>()
@@ -119,8 +120,9 @@ export function TodayFeed({ siteId, date }: { siteId: string; date?: string }) {
     <section className="today" data-testid="today-feed">
       <h2 className="s-h2">Today · {left ? `${left} to go` : 'all logged'}</h2>
       <div className="s-list">
-        {view.appts.map((a) => <AppointmentCard key={a.id} a={a} view={view} onDone={done} onTray={(x) => setTray(x.id)} onOpen={(x) => setOpen({ id: x.id, started: performance.now(), taps: 0 })} />)}
+        {(limit ? view.appts.filter((a) => stageOf(a, view.logs) !== 'logged').slice(0, limit) : view.appts).map((a) => <AppointmentCard key={a.id} a={a} view={view} onDone={done} onTray={(x) => setTray(x.id)} onOpen={(x) => setOpen({ id: x.id, started: performance.now(), taps: 0 })} />)}
       </div>
+      {limit && view.appts.length > limit ? <Link className="link-btn" to="/today">See all {view.appts.length} for today</Link> : null}
       {tray ? <TraySheet appointmentId={tray} onClose={() => setTray(undefined)} onDone={async (id) => { setTray(undefined); const fresh = await db.appointments.get(id); if (fresh) await done(fresh) }} /> : null}
       {open ? <EndCheckSheet appointmentId={open.id} started={open.started} tapsBefore={open.taps} onClose={() => setOpen(undefined)} /> : null}
     </section>
