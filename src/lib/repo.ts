@@ -100,7 +100,7 @@ export const TABLE_NAMES = {
   requests: 'chairside_requests', implants: 'implant_records', audit: 'audit_log',
   returns: 'return_requests', creditNotes: 'credit_notes',
   supplierOrgs: 'supplier_orgs', supplierAccounts: 'practice_supplier_accounts', supplierUsers: 'supplier_memberships',
-  asns: 'asns', priceProposals: 'price_proposals', notifications: 'notifications',
+  asns: 'asns', priceProposals: 'price_proposals', notifications: 'notifications', stocktakes: 'stocktake_sessions',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -152,7 +152,7 @@ export async function saveSettings(patch: Partial<Settings>) {
 export interface CountLine { productId: string; batchId?: string; qty: number }
 
 /** Save a stock-take for one shelf: one 'count' movement per line, grouped. */
-export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string) {
+export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number) {
   const u = await requireUser('stocktake')
   const groupId = uid()
   const at = nowIso()
@@ -164,7 +164,8 @@ export async function saveStocktake(locationId: string, lines: CountLine[], phot
       }
       await write('movements', m)
     }
-    await audit(u, 'stocktake', 'location', locationId, `${lines.length} lines counted`)
+    if (seconds !== undefined) await write('stocktakes', { id: uid(), locationId, groupId, lines: lines.length, seconds: Math.max(0, Math.round(seconds)), userId: u.id, at })
+    await audit(u, 'stocktake', 'location', locationId, `${lines.length} lines counted${seconds !== undefined ? ` in ${Math.round(seconds)}s` : ''}`)
     return groupId
   })
 }

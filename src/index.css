@@ -480,3 +480,8 @@ html.glove .bottomnav a { font-size: 0.8rem; }
 .price-changes table td.up { color: var(--bad); }
 .s-card textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9rem; }
 .big-number { font-size: 2rem; font-weight: 800; margin: 6px 0 10px; color: var(--ink); }
+.pilot-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pilot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 12px; }
+.pilot-grid > div { display: grid; gap: 2px; background: var(--bg); border-radius: 14px; padding: 12px; }
+.pilot-grid b { font-size: 1.4rem; }
+.pilot-grid span { font-size: 0.85rem; }

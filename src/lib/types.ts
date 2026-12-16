@@ -545,6 +545,18 @@ export interface PriceProposal {
  * One event, for one audience: 'org:<supplierOrgId>' (a supplier), or 'role:manager', 'role:clinician', 'role:nurse',
  * 'role:finance' (practice staff). action = it needs someone to do something.
  */
+/** One shelf or cupboard count, timed: the pilot measures how long counting takes. */
+export interface StocktakeSession {
+  id: string
+  locationId: string
+  /** The count movements' groupId. */
+  groupId: string
+  lines: number
+  seconds: number
+  userId: string
+  at: string
+}
+
 export interface AppNotification {
   id: string
   audience: string

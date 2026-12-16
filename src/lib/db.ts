@@ -3,7 +3,7 @@
 
 import Dexie, { type Table } from 'dexie'
 import type {
-  AdvanceShipNotice, AppNotification, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
+  AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
   Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
   SupplierOrg, SupplierUser, SyncConflict, User,
 } from './types'
@@ -51,6 +51,7 @@ export class ChairsideDB extends Dexie {
   asns!: Table<AdvanceShipNotice, string>
   priceProposals!: Table<PriceProposal, string>
   notifications!: Table<AppNotification, string>
+  stocktakes!: Table<StocktakeSession, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -99,6 +100,8 @@ export class ChairsideDB extends Dexie {
       priceProposals: 'id, supplierOrgId, status, effectiveFrom',
       notifications: 'id, audience, at, readAt',
     })
+    // v5: timed stock-takes for the pilot panel.
+    this.version(5).stores({ stocktakes: 'id, locationId, at' })
   }
 }
 

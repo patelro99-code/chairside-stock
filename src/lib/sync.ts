@@ -13,7 +13,7 @@ export const SYNCED_TABLES = [
   'chairside_requests', 'implant_records', 'audit_log', 'return_requests', 'credit_notes',
   // Practice-side supplier network tables only. A practice device never pulls supplier users or other orgs' data:
   // supplier_orgs and supplier_memberships are not here, and the server filters the rest to this practice.
-  'practice_supplier_accounts', 'asns', 'price_proposals', 'notifications',
+  'practice_supplier_accounts', 'asns', 'price_proposals', 'notifications', 'stocktake_sessions',
 ] as const
 
 const LOCAL: Record<string, keyof typeof db & string> = {
@@ -22,7 +22,7 @@ const LOCAL: Record<string, keyof typeof db & string> = {
   email_dispatches: 'emails', goods_receipts: 'receipts', invoices: 'invoices', payments: 'payments',
   chairside_requests: 'requests', implant_records: 'implants', audit_log: 'audit',
   return_requests: 'returns', credit_notes: 'creditNotes',
-  practice_supplier_accounts: 'supplierAccounts', asns: 'asns', price_proposals: 'priceProposals', notifications: 'notifications',
+  practice_supplier_accounts: 'supplierAccounts', asns: 'asns', price_proposals: 'priceProposals', notifications: 'notifications', stocktake_sessions: 'stocktakes',
 }
 
 /** Tables whose rows carry a version and can clash when two phones edit the same row offline. */

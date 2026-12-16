@@ -155,6 +155,12 @@ create table price_proposals (
   status text not null default 'pending' check (status in ('pending', 'accepted', 'rejected')),
   submitted_by text not null, submitted_at timestamptz not null, decided_by text, decided_at timestamptz, updated_at timestamptz default now());
 
+-- Timed stock-takes (pilot panel: median seconds per cupboard).
+create table stocktake_sessions (
+  id text primary key, practice_id text not null references practices(id), location_id text not null references locations(id),
+  group_id text not null, lines integer not null, seconds integer not null check (seconds >= 0), user_id text not null,
+  at timestamptz not null, updated_at timestamptz default now());
+
 -- audience: 'org:<supplier org id>' or 'role:<practice role>'
 create table notifications (
   id text primary key default gen_random_uuid()::text, practice_id text not null references practices(id),
@@ -164,7 +170,7 @@ create index on notifications (practice_id, audience, at);
 
 -- ---------- updated_at + RLS ----------
 do $$ declare t text; begin
-  foreach t in array array['supplier_orgs','supplier_memberships','practice_supplier_accounts','asns','return_requests','credit_notes','price_proposals','notifications'] loop
+  foreach t in array array['supplier_orgs','supplier_memberships','practice_supplier_accounts','asns','return_requests','credit_notes','price_proposals','notifications','stocktake_sessions'] loop
     execute format('create trigger %I_touch before insert or update on %I for each row execute function touch()', t, t);
     execute format('alter table %I enable row level security', t);
   end loop;
@@ -196,6 +202,8 @@ create policy "managers decide" on price_proposals for update using (has_role(pr
 create policy "members read" on notifications for select using (is_member(practice_id) and audience like 'role:%');
 create policy "members mark read" on notifications for update using (is_member(practice_id) and audience like 'role:%') with check (is_member(practice_id));
 create policy "members notify" on notifications for insert with check (is_member(practice_id));
+create policy "members read" on stocktake_sessions for select using (is_member(practice_id));
+create policy "members append" on stocktake_sessions for insert with check (is_member(practice_id) and user_id = auth.uid()::text);
 
 -- ---------- the supplier's only door: security-definer functions ----------
 

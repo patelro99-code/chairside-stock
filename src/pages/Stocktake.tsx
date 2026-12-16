@@ -92,7 +92,7 @@ export function Stocktake() {
 
   async function save() {
     if (!shelf) return
-    await saveStocktake(shelf.id, lines.map(({ productId, batchId, qty }) => ({ productId, batchId, qty })), photo?.id)
+    await saveStocktake(shelf.id, lines.map(({ productId, batchId, qty }) => ({ productId, batchId, qty })), photo?.id, started ? (Date.now() - started) / 1000 : undefined)
     toast(`Saved ${lines.length} lines in ${elapsed}s. It will sync when online.`)
     setShelf(undefined); setLines([]); setPhoto(undefined); setAi({ state: 'idle' }); setStarted(undefined); setElapsed(0)
   }
