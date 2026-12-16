@@ -6,21 +6,37 @@ import { can, type Action } from '../lib/permissions'
 import type { Location, User } from '../lib/types'
 
 const ToastCtx = createContext<(msg: string) => void>(() => {})
+const UndoCtx = createContext<(msg: string, undo: () => void) => void>(() => {})
 
+/** Toasts. A plain one stays 3.2 s; one with Undo stays 5 s (v5). */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [msg, setMsg] = useState<string>()
+  const [msg, setMsg] = useState<{ text: string; undo?: () => void }>()
   const show = useCallback((m: string) => {
-    setMsg(m)
-    setTimeout(() => setMsg((cur) => (cur === m ? undefined : cur)), 3200)
+    const t = { text: m }
+    setMsg(t)
+    setTimeout(() => setMsg((cur) => (cur === t ? undefined : cur)), 3200)
+  }, [])
+  const showUndo = useCallback((m: string, undo: () => void) => {
+    const t = { text: m, undo }
+    setMsg(t)
+    setTimeout(() => setMsg((cur) => (cur === t ? undefined : cur)), 5000)
   }, [])
   return (
     <ToastCtx.Provider value={show}>
-      {children}
-      {msg ? <div className="toast" role="status">{msg}</div> : null}
+      <UndoCtx.Provider value={showUndo}>
+        {children}
+        {msg ? (
+          <div className="toast" role="status">
+            <span>{msg.text}</span>
+            {msg.undo ? <button type="button" className="toast-undo" onClick={() => { msg.undo?.(); setMsg(undefined) }}>Undo</button> : null}
+          </div>
+        ) : null}
+      </UndoCtx.Provider>
     </ToastCtx.Provider>
   )
 }
 export const useToast = () => useContext(ToastCtx)
+export const useUndoToast = () => useContext(UndoCtx)
 
 export function useUser(): User | undefined {
   return useLiveQuery(() => currentUser(), [])

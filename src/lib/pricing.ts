@@ -222,7 +222,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoSmallPct: 20,
   serviceLevel: {},
   reviewPeriodDays: 7,
-  visionMonthlyCap: 500, cloudPhotoChecks: true, onDeviceRecogniser: false,
+  visionMonthlyCap: 500, cloudPhotoChecks: true, onDeviceRecogniser: false, shelfCheckDay: 1, trayCheck: false,
 }
 
 // ---------- invoice matching (three-way: PO, goods received, invoice) ----------
