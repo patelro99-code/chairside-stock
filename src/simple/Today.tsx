@@ -17,6 +17,11 @@ import {
   ConflictError, EndCheckError, ScanLineError, finishEndCheck, markAppointmentDone, scanForAppointment, setAppointmentStatus, undoAppointmentDone,
 } from '../lib/repo'
 import { isoDay } from '../lib/readiness'
+import { getSettings } from '../lib/repo'
+import { recordTrayCheck, runTrayCheck, type TrayCheckOutcome } from '../lib/trayCheck'
+import { DEMO_NOTE, demoSamples, isSimulated, VisionError } from '../lib/vision'
+import { preparePhoto } from '../lib/imagePrep'
+import { confidenceWord } from '../lib/visionSchema'
 import type { Appointment, AppointmentLog, KitTemplate, Product } from '../lib/types'
 import type { PickIssue } from '../lib/stock'
 import { ActionBar, BottomSheet, Chip, DISCIPLINE_LABEL, DoneCheck, EmptyState, ProductPic, StatusTracker, Stepper, type TrackStep } from '../ui/kit'
@@ -26,18 +31,19 @@ export interface TodayView {
   logs: AppointmentLog[]
   rooms: Map<string, string>
   templates: KitTemplate[]
+  trayCheck: boolean
 }
 
 export function useToday(siteId: string, date = isoDay(0)): TodayView | undefined {
   return useLiveQuery(async () => {
-    const [appts, locations, templates] = await Promise.all([
-      db.appointments.where('date').equals(date).toArray(), db.locations.toArray(), db.kitTemplates.toArray(),
+    const [appts, locations, templates, settings] = await Promise.all([
+      db.appointments.where('date').equals(date).toArray(), db.locations.toArray(), db.kitTemplates.toArray(), getSettings(),
     ])
     const mine = appts.filter((a) => a.siteId === siteId && a.status !== 'cancelled' && a.status !== 'no_show')
       .sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99') || a.id.localeCompare(b.id))
     const ids = new Set(mine.map((a) => a.id))
     const logs = (await db.appointmentLogs.toArray()).filter((l) => ids.has(l.appointmentId) && !l.undoneAt)
-    return { appts: mine, logs, rooms: new Map(locations.map((l) => [l.id, l.name])), templates }
+    return { appts: mine, logs, rooms: new Map(locations.map((l) => [l.id, l.name])), templates, trayCheck: !!settings.trayCheck }
   }, [siteId, date])
 }
 
@@ -54,7 +60,7 @@ function steps(stage: ReturnType<typeof stageOf>): TrackStep[] {
   return STAGES.map((label, i) => ({ label, state: i < at || stage === 'logged' ? 'done' : i === at ? 'now' : 'todo' }))
 }
 
-function AppointmentCard({ a, view, onDone, onOpen }: { a: Appointment; view: TodayView; onDone: (a: Appointment) => void; onOpen: (a: Appointment) => void }) {
+function AppointmentCard({ a, view, onDone, onOpen, onTray }: { a: Appointment; view: TodayView; onDone: (a: Appointment) => void; onOpen: (a: Appointment) => void; onTray: (a: Appointment) => void }) {
   const stage = stageOf(a, view.logs)
   const canUndo = useCan('undo_done')
   const toast = useToast()
@@ -76,6 +82,7 @@ function AppointmentCard({ a, view, onDone, onOpen }: { a: Appointment; view: To
         <div className="appt-actions">
           <button type="button" className="primary block" onClick={() => onDone(a)}>Done</button>
           {stage === 'ready' ? <button type="button" className="ghost small" onClick={() => setAppointmentStatus(a.id, 'in_chair', a.version).catch((e) => toast((e as Error).message))}>Patient in chair</button> : null}
+          {view.trayCheck ? <button type="button" className="ghost small" onClick={() => onTray(a)}>Check the tray with a photo</button> : null}
         </div>
       ) : stage === 'done' ? (
         <button type="button" className="primary block" onClick={() => onOpen(a)}>Finish the end check</button>
@@ -94,6 +101,7 @@ export function TodayFeed({ siteId, date }: { siteId: string; date?: string }) {
   const view = useToday(siteId, date)
   const toast = useToast()
   const [open, setOpen] = useState<{ id: string; started: number; taps: number }>()
+  const [tray, setTray] = useState<string>()
   if (!view) return null
   if (!view.appts.length) return <EmptyState art="calendar" title="No appointments today">When the diary has patients for today, they show here with their kits.</EmptyState>
   const left = view.appts.filter((a) => stageOf(a, view.logs) !== 'logged').length
@@ -111,8 +119,9 @@ export function TodayFeed({ siteId, date }: { siteId: string; date?: string }) {
     <section className="today" data-testid="today-feed">
       <h2 className="s-h2">Today · {left ? `${left} to go` : 'all logged'}</h2>
       <div className="s-list">
-        {view.appts.map((a) => <AppointmentCard key={a.id} a={a} view={view} onDone={done} onOpen={(x) => setOpen({ id: x.id, started: performance.now(), taps: 0 })} />)}
+        {view.appts.map((a) => <AppointmentCard key={a.id} a={a} view={view} onDone={done} onTray={(x) => setTray(x.id)} onOpen={(x) => setOpen({ id: x.id, started: performance.now(), taps: 0 })} />)}
       </div>
+      {tray ? <TraySheet appointmentId={tray} onClose={() => setTray(undefined)} onDone={async (id) => { setTray(undefined); const fresh = await db.appointments.get(id); if (fresh) await done(fresh) }} /> : null}
       {open ? <EndCheckSheet appointmentId={open.id} started={open.started} tapsBefore={open.taps} onClose={() => setOpen(undefined)} /> : null}
     </section>
   )
@@ -130,7 +139,9 @@ export function EndCheckSheet({ appointmentId, started, tapsBefore = 0, onClose 
     const [a, templates, products] = await Promise.all([db.appointments.get(appointmentId), db.kitTemplates.toArray(), db.products.toArray()])
     const kitMoves = (await db.movements.toArray()).filter((m) => m.appointmentId === appointmentId && m.source === 'kit')
     const kit = a ? templateFor(templates, a.treatment) : undefined
-    return { a, kit, products, rows: kit ? endCheckRows(kit, kitMoves, products) : [] }
+    const trayLog = (await db.appointmentLogs.where('appointmentId').equals(appointmentId).toArray()).filter((l) => l.kind === 'tray_check' && l.seen?.length).sort((x, y) => y.at.localeCompare(x.at))[0]
+    const seenNames = (trayLog?.seen ?? []).map((id) => products.find((p) => p.id === id)?.name ?? id)
+    return { a, kit, products, rows: kit ? endCheckRows(kit, kitMoves, products) : [], seenNames }
   }, [appointmentId])
   const taps = useRef(tapsBefore)
   const tap = () => { taps.current++ }
@@ -197,6 +208,7 @@ export function EndCheckSheet({ appointmentId, started, tapsBefore = 0, onClose 
       footer={<ActionBar label={label} onClick={save} disabled={!!pending} busy={busy} inline />}>
       <p className="muted">{a.treatment}{a.time ? ` · ${a.time}` : ''}. The kit is already taken off stock. Only tell us what was different.</p>
       {problem ? <div className="s-card problem" role="alert"><b>{problem.title}</b>{problem.detail ? <p>{problem.detail}</p> : null}</div> : null}
+      {data.seenNames.length ? <div className="s-card warn-card" role="note" data-testid="tray-reminder"><b>The tray photo showed {data.seenNames.join(', ')}</b><p>Scan {data.seenNames.length === 1 ? 'it' : 'them'} so the lot goes on the record. The photo never takes anything off stock.</p></div> : null}
       {scanLines.length ? (
         <div className="end-trace" data-testid="end-trace">
           {scanLines.map((l) => {
@@ -250,6 +262,77 @@ export function EndCheckSheet({ appointmentId, started, tapsBefore = 0, onClose 
       )}
     </BottomSheet>
   )
+}
+
+/**
+ * The optional tray check (off by default; Settings > Check the tray with a photo). A suggestion only: it never
+ * changes stock (A8), and the photo is dropped once the check ends (A10).
+ */
+export function TraySheet({ appointmentId, onClose, onDone }: { appointmentId: string; onClose: () => void; onDone: (id: string) => void }) {
+  const toast = useToast()
+  const a = useLiveQuery(() => db.appointments.get(appointmentId), [appointmentId])
+  const [state, setState] = useState<{ kind: 'pick' } | { kind: 'busy' } | { kind: 'result'; out: TrayCheckOutcome } | { kind: 'error'; message: string }>({ kind: 'pick' })
+  if (!a) return null
+  async function check(blob: Blob) {
+    setState({ kind: 'busy' })
+    try {
+      const p = await preparePhoto(blob).catch(async () => {
+        const { toBase64, photoHash } = await import('../lib/imagePrep')
+        const b64 = toBase64(new Uint8Array(await blob.arrayBuffer())); return { base64: b64, hash: await photoHash(b64) }
+      })
+      const out = await runTrayCheck(appointmentId, { base64: p.base64, hash: p.hash })
+      if (out.decision.kind === 'nothing') { await recordTrayCheck(appointmentId, out); onClose(); return } // not sure either way: show nothing
+      setState({ kind: 'result', out })
+    } catch (e) { setState({ kind: 'error', message: e instanceof VisionError ? e.message : (e as Error).message }) }
+  }
+  async function choose(out: TrayCheckOutcome, treatment?: string) {
+    try { await recordTrayCheck(appointmentId, out, treatment, a!.version); if (treatment) onDone(appointmentId); else onClose() } catch (e) { toast((e as Error).message) }
+  }
+  const demo = isSimulated()
+  return (
+    <BottomSheet open onClose={onClose} title="Check the tray" testId="tray-sheet">
+      {state.kind === 'pick' || state.kind === 'error' ? (
+        <>
+          <p className="muted">Take a photo of the used tray only: no patient, no screen, no notes. The photo is not kept.</p>
+          {state.kind === 'error' ? <div className="s-card problem" role="alert">{state.message}</div> : null}
+          <label className="btn primary block photo-btn">Take a photo<input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) check(f); e.target.value = '' }} /></label>
+          {demo ? (
+            <div className="stack">
+              <p className="muted small">{DEMO_NOTE}</p>
+              {demoSamples('tray').map((s) => <button key={s.url} type="button" className="ghost block" onClick={async () => check(await (await fetch(s.url)).blob())}>Use a sample photo: {s.label}</button>)}
+            </div>
+          ) : null}
+        </>
+      ) : state.kind === 'busy' ? <p aria-live="polite">Looking at the tray…</p> : (() => {
+        const d = state.out.decision
+        if (d.kind === 'retake') return <><div className="s-card problem" role="alert"><b>{d.message}</b><p>The photo has not been kept.</p></div><button type="button" className="primary block" onClick={() => setState({ kind: 'pick' })}>Take it again</button></>
+        if (d.kind === 'agree') return (
+          <div data-testid="tray-agree">
+            <p className="tray-q">This looks like a <b>{d.treatment.toLowerCase()}</b> tray <SureWordText p={d.posterior} />.</p>
+            {demo ? <p className="muted small">{DEMO_NOTE}</p> : null}
+            <ActionBar inline label="Yes, mark it done" onClick={() => choose(state.out, d.treatment)} secondary={<button type="button" className="ghost" onClick={() => choose(state.out)}>Not now</button>} />
+          </div>
+        )
+        if (d.kind === 'which') return (
+          <div data-testid="tray-which">
+            <p className="tray-q">Which is right?</p>
+            <div className="tray-choices">
+              <button type="button" className="tray-choice" onClick={() => choose(state.out, d.booked)}><small>Booked</small><b>{d.booked}</b></button>
+              <button type="button" className="tray-choice" onClick={() => choose(state.out, d.suggested)}><small>The photo says, <SureWordText p={d.posterior} /></small><b>{d.suggested}</b></button>
+            </div>
+            {demo ? <p className="muted small">{DEMO_NOTE}</p> : null}
+            <p className="muted small">Nothing comes off stock until you choose. You can still change any number in the end check.</p>
+          </div>
+        )
+        return null
+      })()}
+    </BottomSheet>
+  )
+}
+
+function SureWordText({ p }: { p: number }) {
+  const w = confidenceWord(p)
+  return <span className={`sure-word w-${w}`}>{w === 'sure' ? 'sure' : w === 'probably' ? 'probably' : 'check this'}</span>
 }
 
 export function TodayPage() {

@@ -714,3 +714,14 @@ html.glove .v-chip { min-height: 56px; }
 .s-card.note-card { background: var(--brand-soft); color: var(--ink); }
 .sheet-appt { margin: 8px 0 18px; }
 .pick-row.short { border-color: var(--bad); }
+
+/* v5 M6: tray check */
+.tray-q { font-size: var(--fs-l, 1.25rem); margin: 8px 0 14px; }
+.tray-choices { display: grid; gap: 12px; }
+.tray-choice { display: grid; gap: 4px; text-align: left; min-height: 96px; padding: 18px; border-radius: var(--radius); border: 2px solid var(--line-strong); background: var(--card); color: var(--ink); font-size: 1.15rem; }
+.tray-choice:focus-visible, .tray-choice:hover { border-color: var(--brand); }
+.tray-choice small { color: var(--muted); font-size: 0.95rem; }
+.sure-word { font-weight: 700; }
+.sure-word.w-sure { color: var(--go-text); }
+.sure-word.w-probably { color: var(--wait-text); }
+.sure-word.w-check { color: var(--bad-text); }

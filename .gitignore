@@ -3,4 +3,5 @@ dist
 *.local
 .env*
 eval/real/
+eval/real-trays/
 scripts/vision-eval/out/

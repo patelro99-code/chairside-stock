@@ -552,6 +552,8 @@ export interface AppointmentLog {
   suggestedTreatment?: string | null
   confidence?: number
   chosenTreatment?: string
+  /** tray check: traceable products the photo saw on the tray, to remind the end check to scan them (A9). */
+  seen?: string[]
   /** Set when a manager undid Done: the log stays as history but no longer counts. */
   undoneAt?: string
 }
