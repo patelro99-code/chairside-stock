@@ -10,6 +10,7 @@ import { standardKitTemplates, templateFor, lineProducts, lineLabel, usageModeOf
 import { deductionPlaces, kitMovementId, planDeduction, returnPlan, takeFrom, usableLots, type DeductionPlan } from './backflush'
 import { deriveLevels, pickChecks, siteOf, type PickIssue } from './stock'
 import { restockPlan, shelfStatus } from './topup'
+import { normaliseProduct } from './catalogue'
 import type {
   AppNotification, AuditEntry, Batch, ImplantRecord, Location, Movement, PracticeSupplierAccount, Product, PurchaseOrder, Settings,
   StockLevelRule, Supplier, SupplierItem, SupplierUser, User, InstallerUser, InstallScope, InstallGrant,
@@ -132,6 +133,10 @@ export const TABLE_NAMES = {
   capturePhotos: 'capture_photos', detections: 'detections', productReferences: 'product_references', levelSuggestions: 'level_suggestions',
   visionUsage: 'vision_usage',
   appointments: 'appointments', kitTemplates: 'kit_templates', appointmentLogs: 'appointment_logs', shelfChecks: 'shelf_checks', kitSuggestions: 'kit_suggestions',
+  // v6: the branded catalogue. catalogueEntries has a server table but no outbox rows: imports are bulk reference data.
+  genericItems: 'generic_items', attributeSchemas: 'attribute_schemas', manufacturers: 'manufacturers', dataSources: 'data_sources',
+  catalogueImports: 'catalogue_imports', catalogueEntries: 'catalogue_entries', matchSuggestions: 'match_suggestions', imageAssets: 'image_assets', imageLicences: 'image_licences',
+  clinicianPreferences: 'clinician_preferences', productAliases: 'product_aliases', mappingTemplates: 'mapping_templates',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -330,7 +335,9 @@ export async function logEmergencyCheck(siteId: string, itemCount: number) {
 // ---------- catalogue, locations, levels ----------
 
 export async function upsertProduct(p: Product) {
-  const u = await requireUser('edit_catalogue'); await write('products', p); await audit(u, 'upsert', 'product', p.id, p.name)
+  // v6: keep gtinList (the scan index) and refNorm in step with gtins and ref.
+  const row = normaliseProduct(p)
+  const u = await requireUser('edit_catalogue'); await write('products', row); await audit(u, 'upsert', 'product', p.id, p.name)
 }
 export async function upsertSupplierItem(si: SupplierItem) {
   const u = await requireUser('edit_catalogue'); await write('supplierItems', si); await audit(u, 'upsert', 'supplier_item', si.id, si.sku)

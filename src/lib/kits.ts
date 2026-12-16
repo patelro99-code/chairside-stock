@@ -1,7 +1,7 @@
 // Surgical kits per treatment type, and resolving each kit line's "match" text to catalogue products.
 // A line matched by several products (e.g. "sutures": 4-0 PTFE or 5-0 resorbable) is satisfied by any of them.
 
-import type { Category, Discipline, KitLineMode, KitTemplate, KitTemplateLine, Product, UsageMode } from './types'
+import type { Category, Discipline, KitLineMode, KitTemplate, KitTemplateLine, Product, Substitution, UsageMode } from './types'
 
 export interface KitLine { match: string; perCase: number }
 
@@ -65,8 +65,15 @@ export function lineModeFor(mode: UsageMode): KitLineMode | undefined {
   return mode === 'kit' ? 'deduct' : mode === 'traceable' ? 'scan' : mode === 'instrument' ? 'check' : undefined
 }
 
-export interface StandardLine { match: string; perCase: number; label?: string; category?: Category }
+export interface StandardLine { match: string; perCase: number; label?: string; category?: Category; genericId?: string; substitution?: Substitution }
 type Std = { treatment: string; discipline: Discipline; lines: StandardLine[] }
+
+/**
+ * v6: the seeded kits that name a composite or a suture are linked to their generic. 'any_equivalent' widens the line
+ * to clinically equivalent branded variants; the v5 name match still counts too, so every v5 kit behaves as before.
+ */
+const COMPOSITE_A2 = { genericId: 'gen-comp-a2-cpl', substitution: 'any_equivalent' as Substitution }
+const SUTURE_40 = { genericId: 'gen-sut-abs-braid-40-n1', substitution: 'any_equivalent' as Substitution }
 
 /**
  * The standard kits the demo practice starts with. Match text is chosen so each line finds the unit-dose product it
@@ -76,11 +83,11 @@ type Std = { treatment: string; discipline: Discipline; lines: StandardLine[] }
 export const STANDARD_KITS: Std[] = [
   // restorative
   { treatment: 'Composite filling (posterior)', discipline: 'restorative', lines: [
-    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 2 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
+    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 2, ...COMPOSITE_A2 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
     { match: 'sectional matrix band', perCase: 1 }, { match: 'interdental wedge', perCase: 1 }, { match: 'articulating paper strip', perCase: 1 }, { match: 'polishing disc', perCase: 1 },
   ] },
   { treatment: 'Composite filling (anterior)', discipline: 'restorative', lines: [
-    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 1 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
+    { match: 'mepivacaine', perCase: 1 }, { match: 'composite compule', perCase: 1, ...COMPOSITE_A2 }, { match: 'bond unit-dose', perCase: 1 }, { match: 'etchant mini-syringe', perCase: 1 },
     { match: 'clear matrix strip', perCase: 1 }, { match: 'polishing disc', perCase: 2 },
   ] },
   // endodontic
@@ -129,22 +136,22 @@ export const STANDARD_KITS: Std[] = [
     { match: 'mepivacaine', perCase: 2 }, { match: 'gelatin haemostatic sponge', perCase: 1 }, { match: 'extraction instrument set', perCase: 1 },
   ] },
   { treatment: 'Surgical extraction', discipline: 'oral_surgery', lines: [
-    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 }, { match: 'gelatin haemostatic sponge', perCase: 1 },
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1, ...SUTURE_40 }, { match: 'gelatin haemostatic sponge', perCase: 1 },
     { match: 'surgical bur hp lindemann', perCase: 1 }, { match: 'extraction instrument set', perCase: 1 },
   ] },
   { treatment: 'Implant placement', discipline: 'oral_surgery', lines: [
-    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 }, { match: 'sterile drape set', perCase: 1 },
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1, ...SUTURE_40 }, { match: 'sterile drape set', perCase: 1 },
     { match: 'implant', perCase: 1, category: 'implant', label: 'Scan the implant' },
     { match: 'healing abutment', perCase: 1, label: 'Scan the healing abutment' },
     { match: 'collagen membrane', perCase: 1, label: 'Scan the membrane' },
     { match: 'surgical drill kit', perCase: 1, label: 'Implant drill kit, sterilised' },
   ] },
   { treatment: 'Bone graft', discipline: 'oral_surgery', lines: [
-    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 },
+    { match: 'mepivacaine', perCase: 2 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1, ...SUTURE_40 },
     { match: 'xenograft', perCase: 1, label: 'Scan the bone graft' }, { match: 'collagen membrane', perCase: 1, label: 'Scan the membrane' },
   ] },
   { treatment: 'Implant second stage', discipline: 'oral_surgery', lines: [
-    { match: 'mepivacaine', perCase: 1 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1 },
+    { match: 'mepivacaine', perCase: 1 }, { match: 'surgical blade no.15', perCase: 1 }, { match: 'suture pack', perCase: 1, ...SUTURE_40 },
     { match: 'healing abutment', perCase: 1, label: 'Scan the healing abutment' },
   ] },
 ]
@@ -166,7 +173,7 @@ export function standardKitTemplates(products: ProductLite[], practiceId: string
       const found = lineProducts(l, products)
       if (!found.length) unmatched.push({ treatment: k.treatment, match: l.match })
       const mode = lineModeFor(usageModeOf(found[0] ?? { category: 'consumable' })) ?? 'deduct'
-      return { match: l.match, perCase: l.perCase, mode, ...(l.label ? { label: l.label } : {}), ...(l.category ? { category: l.category } : {}) }
+      return { match: l.match, perCase: l.perCase, mode, ...(l.label ? { label: l.label } : {}), ...(l.category ? { category: l.category } : {}), ...(l.genericId ? { genericId: l.genericId, substitution: l.substitution } : {}) }
     }),
   }))
   return { templates, unmatched }

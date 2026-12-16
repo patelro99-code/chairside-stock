@@ -49,7 +49,36 @@ export interface Product {
   usageMode?: UsageMode
   /** v5: a rendered pack picture under public/demo/packs. Never a supplier's logo. */
   image?: string
+  // ---- v6: the branded catalogue. All optional, so every older row stays valid. ----
+  /** The clinical need this product is one variant of (GenericItem). */
+  genericId?: string
+  manufacturerId?: string
+  /** e.g. "Venus Diamond", "Vicryl". The brand stays in `brand`. */
+  productLine?: string
+  /** e.g. "A2", "4-0 · 3/8 reverse cutting · 19mm · 45cm". */
+  variantLabel?: string
+  /** Attribute values against the generic's schema. Only the schema's clinical fields decide equivalence (C8). */
+  attributes?: Record<string, AttrValue>
+  /** Manufacturer catalogue number as printed, and normalised (upper case; spaces, dots and hyphens removed). */
+  ref?: string
+  refNorm?: string
+  /** GTINs by packaging level. A distributor's SKU is never a GTIN. */
+  gtins?: ProductGtin[]
+  /** Every GTIN-14 of this product at any level (derived from gtin and gtins), for the multi-entry index. */
+  gtinList?: string[]
+  /** v6: the picture chosen for this product (ImageAsset), when there is one. */
+  imageId?: string
+  /** Where each field came from: field name -> DataSource id. */
+  provenance?: Record<string, string>
+  /** Invented demo data. */
+  demo?: boolean
+  /** v6: this product was merged into another (ProductAlias keeps the old id readable). */
+  mergedInto?: string
 }
+
+export type AttrValue = string | number | boolean
+export type GtinLevel = 'each' | 'inner' | 'pack' | 'case'
+export interface ProductGtin { gtin14: string; level: GtinLevel; unitsPerLevel: number }
 
 /**
  * v5: the three kinds of stock, tracked the cheapest accurate way, plus instruments.
@@ -106,7 +135,28 @@ export interface SupplierItem {
   vatRate?: number
   /** When a portal supplier last confirmed inStock / leadTimeDays. Older than 48 hours = "stock not confirmed". */
   stockUpdatedAt?: string
+  // ---- v6 (all optional) ----
+  /** GTIN-14 of the pack this supplier sells, when the supplier gave it. */
+  gtin14?: string
+  manufacturerRef?: string
+  packDescription?: string
+  /** Units of the product in this supplier pack. Falls back to packQty. */
+  unitsPerPack?: number
+  /** C3: where the price came from. Absent on older rows (treated as 'manual'). */
+  priceSource?: PriceSource
+  /** The import, price list or person behind the price. */
+  priceSourceId?: string
+  listPricePence?: number
+  validFrom?: string
+  validTo?: string
+  demo?: boolean
+  /** v6: the last price the practice actually paid, from its own invoices. */
+  lastPaidPence?: number
+  lastPaidAt?: string
 }
+
+/** C3: every price says where it came from. */
+export type PriceSource = 'supplier_file' | 'portal' | 'invoice' | 'manual' | 'demo'
 
 /** Who set a stock level. Absent on rules written before v4: they count as 'practice'. */
 export type LevelSource = 'installer' | 'practice' | 'suggested' | 'default'
@@ -373,6 +423,12 @@ export interface ChairsideRequest {
   siteId: string
   roomId: string
   productId: string
+  /** v6: the clinical need behind the request, and what the dentist allows instead of productId. Absent = exact. */
+  genericId?: string
+  substitution?: Substitution
+  listedProductIds?: string[]
+  /** v6: the product the nurse actually gave, when it was an allowed equivalent. */
+  fulfilledProductId?: string
   qty: number
   urgent: boolean
   status: RequestStatus
@@ -504,9 +560,20 @@ export interface Appointment {
 
 export type KitLineMode = 'deduct' | 'scan' | 'check'
 
+/** v6, C8: how far a kit line, request or preference may stray from the named product. */
+export type Substitution = 'exact' | 'listed' | 'any_equivalent'
+
 export interface KitTemplateLine {
   /** Text matched against product names, as in v3 kits: any product whose name contains it satisfies the line. */
   match: string
+  /** v6: the clinical need (a GenericItem). */
+  genericId?: string
+  /** v6: the exact product the line names. */
+  productId?: string
+  /** v6: how the line may be satisfied. Absent = v5 behaviour (name match). */
+  substitution?: Substitution
+  /** v6: with 'listed', the products that may be used. */
+  listedProductIds?: string[]
   perCase: number
   /** deduct = kit item, taken off stock when the appointment is done; scan = traceable, scanned per item; check = instrument, readiness only. */
   mode: KitLineMode
@@ -907,3 +974,181 @@ export interface DemandEstimate {
   observations: number
   computedAt: string
 }
+
+// ---------- v6: the branded catalogue ----------
+
+export type AttrType = 'text' | 'number' | 'enum' | 'bool'
+export interface AttributeField { key: string; label: string; type: AttrType; unit?: string; options?: string[]; clinical: boolean }
+export interface AttributeSchema { id: string; name: string; fields: AttributeField[] }
+
+/** The clinical need: "Universal composite, A2, compule". Its products are the branded variants that meet it. */
+export interface GenericItem {
+  id: string
+  practiceId: string
+  name: string
+  category: Category
+  discipline?: Discipline
+  attributeSchemaId: string
+  /** The clinically fixed values, e.g. { shade: 'A2', delivery: 'compule' }. */
+  attributes: Record<string, AttrValue>
+  defaultSubstitution: Substitution
+  /** The unit prices are compared in, e.g. "compule", "suture", "cartridge". */
+  clinicalUnit?: string
+  /** Groups sibling generics for the picker, e.g. "Universal composite (compule)": shade chips move between them. */
+  family?: string
+  demo?: boolean
+}
+
+export interface Manufacturer { id: string; name: string; country?: string; gs1CompanyPrefix?: string; website?: string; notes?: string; demo?: boolean }
+
+export type DataSourceKind = 'supplier_file' | 'portal' | 'manufacturer_file' | 'public_udi' | 'invoice' | 'manual' | 'demo' | 'licensed_feed'
+/** C2: a source starts waiting. Only an owner (or a manager, for supplier files the practice holds) approves it. */
+export type DataSourceStatus = 'waiting_for_rohit' | 'waiting_approval' | 'approved' | 'withdrawn' | 'expired'
+
+export interface DataSource {
+  id: string
+  practiceId: string
+  kind: DataSourceKind
+  name: string
+  /** Who owns the data (a supplier, a manufacturer, a public body). */
+  owner: string
+  supplierId?: string
+  /** How permission was given, e.g. "Email from account manager, 3 Jan 2027". */
+  permission: string
+  permittedUses: string[]
+  attribution?: string
+  expiresAt?: string
+  /** Image licence carried by this source (C5), if any. */
+  imageLicenceId?: string
+  /** Days before a price from this source is called stale. Default 90 for files, 30 for the portal. */
+  priceFreshDays?: number
+  /** Real third-party data: nothing in this build approves it. */
+  real?: boolean
+  status: DataSourceStatus
+  approvedBy?: string
+  approvedAt?: string
+  notes?: string
+  createdBy: string
+  createdAt: string
+  demo?: boolean
+}
+
+export type ImportStatus = 'uploaded' | 'parsed' | 'matched' | 'reviewed' | 'applied' | 'discarded'
+
+export interface MatchReport { exact: number; byGtin: number; byRef: number; packOf: number; skuHistory: number; suggested: number; new: number; conflicts: number; errors: number }
+
+export interface CatalogueImport {
+  id: string
+  practiceId: string
+  dataSourceId: string
+  supplierId?: string
+  fileName: string
+  format: 'supplier_file' | 'portal' | 'invoice' | 'gudid'
+  status: ImportStatus
+  rows: number
+  errors: string[]
+  mappingId?: string
+  report?: MatchReport
+  /** Rows a person chose to stock (entry ids). */
+  chosen?: string[]
+  at: string
+  by: string
+  history: { at: string; userId: string; from: ImportStatus | null; to: ImportStatus }[]
+  seconds?: number
+  version: number
+}
+
+export type MatchKind = 'exact' | 'pack_of' | 'sku_history' | 'suggested' | 'new' | 'conflict'
+
+/** One staged row of an import. A reference store: a row becomes a stocked product only when someone stocks, requests or kits it. */
+export interface CatalogueEntry {
+  id: string
+  importId: string
+  supplierId?: string
+  dataSourceId: string
+  rowNo: number
+  sku?: string
+  description: string
+  manufacturer?: string
+  brand?: string
+  ref?: string
+  refNorm?: string
+  gtin14?: string
+  gtinLevel?: GtinLevel
+  packDescription?: string
+  unitsPerPack?: number
+  unit?: string
+  pricePence?: number
+  listPricePence?: number
+  vatRate?: number
+  imageUrl?: string
+  categoryHint?: string
+  attributes?: Record<string, AttrValue>
+  match?: MatchKind
+  /** 'gtin' | 'ref' when exact. */
+  matchedBy?: 'gtin' | 'ref'
+  productId?: string
+  score?: number
+  reasons?: string[]
+  /** GUDID rows: every field is a US record, to be confirmed for UK packs. */
+  usRecord?: boolean
+  error?: string
+}
+
+export type SuggestionKind = 'fuzzy' | 'conflict_gtin' | 'conflict_ref' | 'conflict_pack' | 'conflict_price' | 'merge'
+export interface MatchSuggestion {
+  id: string
+  kind: SuggestionKind
+  status: 'open' | 'accepted' | 'rejected' | 'undone'
+  importId?: string
+  entryId?: string
+  productId?: string
+  otherProductId?: string
+  score?: number
+  reasons: string[]
+  text: string
+  createdAt: string
+  decidedBy?: string
+  decidedAt?: string
+}
+
+export interface ProductAlias { id: string; dropId: string; keepId: string; mergeId: string; at: string; by: string; undoneAt?: string; undoneBy?: string; moved: Record<string, string[]> }
+
+export type ImageOrigin = 'practice_photo' | 'licensed' | 'generated' | 'monogram'
+export interface ImageAsset {
+  id: string
+  productId: string
+  origin: ImageOrigin
+  licenceId?: string
+  attribution?: string
+  hash: string
+  width: number
+  height: number
+  /** A blob in photos (device), or a path (generated SVG, storage path). */
+  blobId?: string
+  path?: string
+  /** small 128px copy */
+  thumbBlobId?: string
+  addedBy: string
+  addedAt: string
+  hiddenAt?: string
+  hiddenReason?: string
+}
+
+export interface ImageLicence {
+  id: string
+  grantor: string
+  scope: { practiceOnly: boolean; brands?: string[]; productIds?: string[] }
+  evidence: { note: string; fileBlobId?: string }
+  attributionText: string
+  expiresAt?: string
+  status: 'active' | 'withdrawn' | 'expired' | 'waiting_for_rohit'
+  addedBy: string
+  addedAt: string
+}
+
+/** "Dr Shah: Venus Diamond A2, any equivalent if out". */
+export interface ClinicianPreference { id: string; userId: string; genericId: string; productId: string; substitution: Substitution; listedProductIds?: string[]; updatedAt: string }
+
+/** A saved column mapping for one supplier and source: the next file maps itself. */
+export interface MappingTemplate { id: string; supplierId?: string; dataSourceId: string; headers: string[]; mapping: Record<string, number>; delimiter: string; pricesInPence?: boolean; savedBy: string; savedAt: string }
