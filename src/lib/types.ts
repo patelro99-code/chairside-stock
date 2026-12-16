@@ -512,6 +512,8 @@ export interface KitTemplateLine {
   mode: KitLineMode
   /** Plain words for the end check, e.g. "Scan the implant". */
   label?: string
+  /** Only products in this category satisfy the line (e.g. 'implant' for "Scan the implant"). */
+  category?: Category
 }
 
 /** The kit for one treatment type. Practice data: editable by managers and dentists. */

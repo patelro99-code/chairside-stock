@@ -38,6 +38,7 @@ import { CapturePage } from './install/Capture'
 import { ReviewPage } from './install/Review'
 import { InstallReportPage } from './install/Report'
 import { LevelsPage } from './simple/Suggestions'
+import { KitsPage } from './simple/Kits'
 import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
@@ -117,6 +118,7 @@ const MORE: MoreItem[] = [
   { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
   { to: '/test-labels', icon: 'scan', title: 'Test barcodes', sub: 'Try the scanner', roles: FLOOR },
+  { to: '/settings/kits', icon: 'list', title: 'Kits', sub: 'What each treatment uses', roles: [...BOSS, 'dentist', 'associate', 'nurse'] },
   { to: '/settings', icon: 'gear', title: 'Settings', sub: 'Limits, data and sync' },
 ]
 
@@ -229,6 +231,7 @@ function ClinicShell() {
           <Route path="/catalogue" element={<Catalogue />} />
           <Route path="/audit" element={<Audit />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/kits" element={<KitsPage />} />
           <Route path="/more" element={<More onWelcome={() => { if (role) setWelcomed(role, false); force((n) => n + 1) }} />} />
           <Route path="/test-labels" element={<TestLabels />} />
           <Route path="*" element={<Navigate to="/" replace />} />

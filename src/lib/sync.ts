@@ -14,6 +14,8 @@ export const SYNCED_TABLES = [
   // Practice-side supplier network tables only. A practice device never pulls supplier users or other orgs' data:
   // supplier_orgs and supplier_memberships are not here, and the server filters the rest to this practice.
   'practice_supplier_accounts', 'asns', 'price_proposals', 'notifications', 'stocktake_sessions',
+  // v5: the chairside flow. No tray photo table exists anywhere (A10).
+  'appointments', 'kit_templates', 'appointment_logs', 'shelf_checks', 'kit_suggestions',
 ] as const
 
 const LOCAL: Record<string, keyof typeof db & string> = {
@@ -23,6 +25,7 @@ const LOCAL: Record<string, keyof typeof db & string> = {
   chairside_requests: 'requests', implant_records: 'implants', audit_log: 'audit',
   return_requests: 'returns', credit_notes: 'creditNotes',
   practice_supplier_accounts: 'supplierAccounts', asns: 'asns', price_proposals: 'priceProposals', notifications: 'notifications', stocktake_sessions: 'stocktakes',
+  appointments: 'appointments', kit_templates: 'kitTemplates', appointment_logs: 'appointmentLogs', shelf_checks: 'shelfChecks', kit_suggestions: 'kitSuggestions',
 }
 
 /** Tables whose rows carry a version and can clash when two phones edit the same row offline. */

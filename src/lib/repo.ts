@@ -5,9 +5,12 @@ import { can, canSupplier, type Action, type SupplierAction } from './permission
 import { auditDigest, GENESIS } from './hash'
 import { describeOutboxRow, LEDGER_TABLES } from './sync'
 import { DEFAULT_SETTINGS } from './pricing'
+import { assertTransition, APPOINTMENT_FLOW, apptStatus } from './machine'
+import { standardKitTemplates } from './kits'
 import type {
   AppNotification, AuditEntry, Batch, ImplantRecord, Location, Movement, PracticeSupplierAccount, Product, PurchaseOrder, Settings,
   StockLevelRule, Supplier, SupplierItem, SupplierUser, User, InstallerUser, InstallScope, InstallGrant,
+  Appointment, AppointmentStatus, KitTemplate, KitTemplateLine,
 } from './types'
 
 export const PRACTICE_ID = 'practice-demo'
@@ -125,6 +128,7 @@ export const TABLE_NAMES = {
   practiceSetup: 'practice_setup', installerUsers: 'installer_users', installGrants: 'install_grants', installSessions: 'install_sessions',
   capturePhotos: 'capture_photos', detections: 'detections', productReferences: 'product_references', levelSuggestions: 'level_suggestions',
   visionUsage: 'vision_usage',
+  appointments: 'appointments', kitTemplates: 'kit_templates', appointmentLogs: 'appointment_logs', shelfChecks: 'shelf_checks', kitSuggestions: 'kit_suggestions',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -349,5 +353,56 @@ export async function discardOutboxRow(seq: number) {
     await db.outbox.delete(seq)
     await audit(u, 'sync_row_discarded', e.table, String(e.row.id ?? seq), `${describeOutboxRow(e)}: ${e.lastError ?? 'stuck'}`)
     return { recount: true, what: describeOutboxRow(e) }
+  })
+}
+
+// ---------- v5: kits as practice data, and appointment status ----------
+
+
+export class ConflictError extends Error {}
+
+/** Settings > Kits: a manager or dentist edits a treatment's kit. It then stays as they left it until they accept a suggestion (A11). */
+export async function saveKitTemplate(id: string, lines: KitTemplateLine[], version: number): Promise<KitTemplate> {
+  const u = await requireUser('edit_kits')
+  return tx(async () => {
+    const t = await db.kitTemplates.get(id)
+    if (!t) throw new Error('Kit not found')
+    if (t.version !== version) throw new ConflictError('Someone else changed this kit. Have another look.')
+    const clean = lines.filter((l) => l.match.trim() && l.perCase > 0).map((l) => ({ ...l, match: l.match.trim(), perCase: Math.round(l.perCase * 100) / 100 }))
+    const next: KitTemplate = { ...t, lines: clean, editedBy: u.id, editedAt: nowIso(), version: t.version + 1 }
+    await write('kitTemplates', next)
+    await audit(u, 'kit_edited', 'kit_template', id, `${t.treatment}: ${clean.length} lines`)
+    return next
+  })
+}
+
+/** "Reset to the standard kit": the seeded lines for that treatment, worked out again from today's catalogue. */
+export async function resetKitTemplate(id: string): Promise<KitTemplate> {
+  const u = await requireUser('edit_kits')
+  return tx(async () => {
+    const t = await db.kitTemplates.get(id)
+    if (!t) throw new Error('Kit not found')
+    const std = standardKitTemplates(await db.products.toArray(), PRACTICE_ID).templates.find((x) => x.treatment === t.treatment)
+    if (!std) throw new Error('There is no standard kit for this treatment')
+    const next: KitTemplate = { ...t, lines: std.lines, editedBy: undefined, editedAt: undefined, version: t.version + 1 }
+    await write('kitTemplates', next)
+    await audit(u, 'kit_reset', 'kit_template', id, t.treatment)
+    return next
+  })
+}
+
+/** Move an appointment along its flow (in chair, cancelled, no-show). Done and undo-done have their own functions in backflush. */
+export async function setAppointmentStatus(id: string, to: Exclude<AppointmentStatus, 'done'>, version?: number): Promise<Appointment> {
+  const u = await requireUser('mark_done')
+  return tx(async () => {
+    const a = await db.appointments.get(id)
+    if (!a) throw new Error('Appointment not found')
+    if (version !== undefined && (a.version ?? 1) !== version) throw new ConflictError('This appointment changed on another phone. Have another look.')
+    if (to === 'booked') throw new PermissionError('Use "Undo done"')
+    assertTransition(APPOINTMENT_FLOW, apptStatus(a), to, 'appointment')
+    const next: Appointment = { ...a, status: to, version: (a.version ?? 1) + 1 }
+    await write('appointments', next)
+    await audit(u, `appointment_${to}`, 'appointment', id, a.treatment)
+    return next
   })
 }

@@ -7,7 +7,7 @@ import { audit, getSettings, notify, PRACTICE_ID, requireUser, tx, write } from 
 import { demandSeries, forecast, forecastOrder, isUnusualGap, suggestLevels, unusualDropText, worthSuggesting, type Forecast, type SuggestedLevels } from './forecast'
 import { CATEGORY_PRIORS, PROTECTED } from './priors'
 import { leadTimeFor } from './levels'
-import { daysUntil, deriveLevels, descendants, levelAt, stockedAt, type Position } from './stock'
+import { daysUntil, deriveLevels, descendants, levelAt, stockedAt, supplyRules, type Position } from './stock'
 import { resolveKits, KIT_BY_TREATMENT } from './kits'
 import type { Appointment, Batch, LevelSuggestion, Location, Movement, Product, Settings, StockLevelRule } from './types'
 
@@ -40,7 +40,7 @@ async function loadSite(siteId: string): Promise<SiteData> {
   const [locations, movements, rules, products, batches, appointments, settings] = await Promise.all([
     db.locations.toArray(), db.movements.toArray(), db.rules.toArray(), db.products.toArray(), db.batches.toArray(), db.appointments.toArray(), getSettings(),
   ])
-  return { locations, movements, rules, products, batches, appointments, settings, site: descendants(locations, siteId) }
+  return { locations, movements, rules: supplyRules(rules, locations), products, batches, appointments, settings, site: descendants(locations, siteId) }
 }
 
 export interface ProductOutlook { product: Product; forecast: Forecast; levels: SuggestedLevels; leadDays: number; current?: { min: number; max: number }; rules: StockLevelRule[]; movements: Movement[] }

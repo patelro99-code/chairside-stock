@@ -6,7 +6,7 @@ import type {
   AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
   Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
   SupplierOrg, SupplierUser, SyncConflict, User,
-  PracticeSetup, InstallerUser, InstallGrant, InstallSession, CapturePhoto, Detection, ProductReference, LevelSuggestion, VisionUsage, DemandEstimate,
+  PracticeSetup, InstallerUser, KitTemplate, AppointmentLog, ShelfCheck, KitSuggestion, InstallGrant, InstallSession, CapturePhoto, Detection, ProductReference, LevelSuggestion, VisionUsage, DemandEstimate,
 } from './types'
 
 export interface OutboxEntry {
@@ -63,6 +63,10 @@ export class ChairsideDB extends Dexie {
   levelSuggestions!: Table<LevelSuggestion, string>
   visionUsage!: Table<VisionUsage, string>
   demandEstimates!: Table<DemandEstimate, string>
+  kitTemplates!: Table<KitTemplate, string>
+  appointmentLogs!: Table<AppointmentLog, string>
+  shelfChecks!: Table<ShelfCheck, string>
+  kitSuggestions!: Table<KitSuggestion, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -126,6 +130,15 @@ export class ChairsideDB extends Dexie {
       levelSuggestions: 'id, siteId, productId, status, origin',
       visionUsage: 'id, month, at',
       demandEstimates: 'key, siteId, productId',
+    })
+    // v7: the chairside flow. Kits become practice data; appointments gain a status index. Tray photos have no store
+    // at all (A10): only the outcome of a tray check is kept, in appointmentLogs. Existing stores unchanged.
+    this.version(7).stores({
+      appointments: 'id, date, siteId, status',
+      kitTemplates: 'id, treatment, discipline',
+      appointmentLogs: 'id, appointmentId, at',
+      shelfChecks: 'id, locationId, at',
+      kitSuggestions: 'id, kitTemplateId, status',
     })
   }
 }

@@ -2,7 +2,7 @@
 // Every status change in the app goes through `assertTransition`, so an illegal jump
 // (e.g. paying an unmatched invoice, or receiving an order that was never sent) fails loudly.
 
-import type { InstallStatus, InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
+import type { Appointment, AppointmentStatus, InstallStatus, InvoiceStatus, POStatus, Payment, RequestStatus, ReturnStatus } from './types'
 
 export class TransitionError extends Error {}
 
@@ -64,6 +64,25 @@ export const INSTALL_FLOW: Graph<InstallStatus> = {
   reviewing: ['capturing', 'complete'],
   complete: [],
 }
+
+/**
+ * v5: an appointment. Mirrored by the appointment_transition_ok() trigger in 0006_chairside_flow.sql.
+ * done → booked is the manager's "undo done": only within 24 hours, audited, and it reverses the kit movements
+ * (repo.undoAppointmentDone checks the role and the clock; the database function does the same).
+ */
+export const APPOINTMENT_FLOW: Graph<AppointmentStatus> = {
+  booked: ['in_chair', 'done', 'cancelled', 'no_show'],
+  in_chair: ['done'],
+  done: ['booked'],
+  cancelled: [],
+  no_show: [],
+}
+
+/** Older appointments have no status: they are booked. */
+export const apptStatus = (a: Pick<Appointment, 'status'>): AppointmentStatus => a.status ?? 'booked'
+
+/** How long after Done a manager may still undo it. */
+export const UNDO_DONE_HOURS = 24
 
 export const PAYMENT_FLOW: Graph<Payment['status']> = {
   initiated: ['succeeded', 'failed'],

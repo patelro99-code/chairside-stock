@@ -10,23 +10,29 @@ export type Action =
   | 'view_audit' | 'manage_users' | 'view_spend' | 'discard_sync'
   /** v4: answer "How many should you keep here?" the first time an item with no level is scanned at a site. */
   | 'set_first_level'
+  /** v5: mark an appointment done (its kit is deducted) and fill in the end check. */
+  | 'mark_done'
+  /** v5: edit a treatment's kit (Settings > Kits). Managers and dentists. */
+  | 'edit_kits'
+  /** v5: undo Done within 24 hours, reversing the kit movements. Managers only, audited. */
+  | 'undo_done'
 
-const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine', 'set_first_level']
+const FLOOR: Action[] = ['stocktake', 'transfer', 'receive', 'use', 'fulfil_request', 'request_item', 'draft_order', 'record_implant', 'quarantine', 'set_first_level', 'mark_done']
 
 const MATRIX: Record<Role, Action[]> = {
   nurse: FLOOR,
-  dentist: [...FLOOR, 'export_implants'],
-  associate: ['stocktake', 'transfer', 'use', 'request_item', 'record_implant', 'export_implants'],
+  dentist: [...FLOOR, 'export_implants', 'edit_kits'],
+  associate: ['stocktake', 'transfer', 'use', 'request_item', 'record_implant', 'export_implants', 'mark_done'],
   manager: [
     ...FLOOR, 'approve_order', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
-    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend', 'discard_sync',
+    'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done',
   ],
   // Finance lead: invoices and payments, read-only on stock. Cannot approve the orders they pay.
   finance: ['record_invoice', 'pay_invoice', 'view_audit', 'view_spend'],
   owner: [
     ...FLOOR, 'approve_order', 'approve_order_high', 'send_po', 'edit_catalogue', 'edit_locations', 'edit_levels', 'edit_settings',
     'recall', 'export_implants', 'record_invoice', 'approve_invoice', 'pay_invoice', 'pay_invoice_high',
-    'view_audit', 'manage_users', 'view_spend', 'discard_sync',
+    'view_audit', 'manage_users', 'view_spend', 'discard_sync', 'edit_kits', 'undo_done',
   ],
 }
 

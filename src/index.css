@@ -677,3 +677,9 @@ html.glove .v-chip { min-height: 56px; }
   .v-sheet, .v-backdrop, .toast, .done-check svg, .done-check path, .skeleton, .tracker-bar span, .v-card, .screen { animation: none !important; transition: none !important; }
   .done-check path { stroke-dashoffset: 0; }
 }
+/* v5: kits */
+.kit-lines { list-style: none; margin: 10px 0; padding: 0; }
+.kit-lines li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.kit-lines .mode { font-weight: 800; color: var(--muted); }
+.kit-lines .mode.scan { color: var(--brand-deep); }
+.kit-edit-row { display: flex; align-items: center; gap: 10px; }
