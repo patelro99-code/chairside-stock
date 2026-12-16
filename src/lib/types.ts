@@ -488,6 +488,8 @@ export interface POAmendment {
   kind: AmendmentKind
   lineIndex: number
   proposed: { supplierItemId?: string; sku?: string; name?: string; packs?: number; unitPricePence?: number; eta?: string }
+  /** The line as it was when the change was proposed (the line itself changes once the change is accepted). */
+  was?: { supplierItemId: string; packs: number; unitPricePence: number }
   reason: string
   /** Supplier user id. */
   by: string

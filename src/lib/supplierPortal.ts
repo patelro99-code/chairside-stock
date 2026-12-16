@@ -88,7 +88,8 @@ export async function proposeChanges(poId: string, changes: ProposedChange[], ve
       }
       if (c.kind === 'backorder' && (!proposed.eta || daysUntil(proposed.eta) < 0)) throw new Error('Give the date it will be back in stock')
       if (c.kind === 'quantity' && !(proposed.packs! >= 1)) throw new Error('Give the new number of packs, or cancel the line')
-      amendments.push({ id: uid(), kind: c.kind, lineIndex: c.lineIndex, proposed, reason: c.reason.trim(), by: user.id, at, status: 'pending', needs: [], signOffs: [] })
+      const orig = po.lines[c.lineIndex]
+      amendments.push({ id: uid(), kind: c.kind, lineIndex: c.lineIndex, proposed, was: { supplierItemId: orig.supplierItemId, packs: orig.packs, unitPricePence: orig.unitPricePence }, reason: c.reason.trim(), by: user.id, at, status: 'pending', needs: [], signOffs: [] })
     }
     // Who must sign each change off: clinician for clinical lines; manager if the money or route goes up; owner if it crosses the owner limit.
     const before = await priced(po)

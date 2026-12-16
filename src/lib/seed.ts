@@ -115,6 +115,8 @@ const PRODUCTS: P[] = [
   { name: 'Apex healing cap 4.0 x 4mm (demo)', brand: 'Apex (demo)', cat: 'component', unit: 'each', batch: true, offers: [['sup-ax', 3900, 1]] },
   { name: 'Apex healing cap 4.0 x 5mm (demo)', brand: 'Apex (demo)', cat: 'component', unit: 'each', batch: true, offers: [['sup-ax', 4100, 1]] },
   { name: 'Apex bovine bone granules 0.5g (demo)', brand: 'Apex (demo)', cat: 'biomaterial', unit: 'vial', batch: true, offers: [['sup-ax', 8900, 1]] },
+  // v3: Northfield's own alternative to the bibs, so a swap in the demo is a like-for-like one (40p more a pack).
+  { name: 'Blue patient bibs 3-ply (demo)', brand: 'Northfield (demo)', cat: 'consumable', unit: 'pack of 500', offers: [['sup-nf', 1190, 1]] },
 ]
 
 // Demo supplier stock: a few lines out of stock or slow, to show the comparison doing its job.

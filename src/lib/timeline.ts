@@ -39,16 +39,17 @@ export function orderTimeline(input: {
   const steps: TimelineStep[] = []
 
   for (const h of po.history) {
-    const title = STATUS_TITLE[h.to] ?? label(h.to)
+    if (h.to === 'sending') continue
+    const title = h.from === 'changes_proposed' && h.to === 'acknowledged' ? 'You answered the changes' : STATUS_TITLE[h.to] ?? label(h.to)
     const by = who(h.userId)
     steps.push({
       at: h.at, title,
-      detail: [h.note, h.to === 'acknowledged' && po.expectedBy ? `Arriving ${day(po.expectedBy)}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · ') || undefined,
+      detail: [h.note, h.to === 'acknowledged' && !h.note && po.expectedBy ? `Arriving ${day(po.expectedBy)}` : '', by ? `by ${by}` : ''].filter(Boolean).join(' · ') || undefined,
       tone: h.to === 'send_failed' || h.to === 'rejected' || h.to === 'cancelled' ? 'bad' : h.to === 'changes_proposed' ? 'warn' : undefined,
     })
   }
   for (const a of po.amendments ?? []) {
-    const line = po.lines[a.lineIndex]
+    const line = a.was ?? po.lines[a.lineIndex]
     const what = a.kind === 'substitute' ? `${name(line?.supplierItemId)} → ${a.proposed.name ?? name(a.proposed.supplierItemId)}`
       : a.kind === 'backorder' ? `${name(line?.supplierItemId)} until ${a.proposed.eta ? day(a.proposed.eta) : 'later'}`
         : a.kind === 'quantity' ? `${name(line?.supplierItemId)}: ${line?.packs} → ${a.proposed.packs}` : name(line?.supplierItemId)
@@ -66,7 +67,7 @@ export function orderTimeline(input: {
   for (const r of input.receipts ?? []) {
     const units = r.lines.reduce((n, l) => n + l.accepted, 0)
     const issues = r.lines.filter((l) => l.discrepancy).length
-    steps.push({ at: r.at, title: 'Delivered', detail: `${units} units booked in${issues ? ` · ${issues} problem${issues > 1 ? 's' : ''}` : ''} · by ${who(r.receivedBy)}`, tone: issues ? 'warn' : 'ok' })
+    steps.push({ at: r.at, title: 'Booked in', detail: `${units} units into stock${issues ? ` · ${issues} problem${issues > 1 ? 's' : ''}` : ''} · by ${who(r.receivedBy)}`, tone: issues ? 'warn' : 'ok' })
   }
   for (const r of input.returns ?? []) {
     const units = r.lines.reduce((n, l) => n + l.units, 0)

@@ -307,6 +307,7 @@ begin
     out := out || jsonb_build_array(jsonb_build_object(
       'id', gen_random_uuid()::text, 'kind', c->>'kind', 'lineIndex', (c->>'lineIndex')::int,
       'proposed', coalesce(c->'proposed', '{}') || case when sub.id is not null then jsonb_build_object('sku', sub.sku, 'unitPricePence', new_price) else '{}' end,
+      'was', jsonb_build_object('supplierItemId', line->>'supplierItemId', 'packs', (line->>'packs')::int, 'unitPricePence', (line->>'unitPricePence')::int),
       'reason', trim(c->>'reason'), 'by', auth.uid()::text, 'at', now(), 'status', 'pending', 'needs', needs, 'signOffs', '[]'::jsonb));
   end loop;
   perform set_config('cs.supplier', 'on', true);

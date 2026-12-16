@@ -18,7 +18,7 @@ export function changeSentence(a: POAmendment, line: OrderLine | undefined, supp
       const now = a.proposed.unitPricePence ?? was
       const diff = now - was
       const cost = diff === 0 ? 'same price' : `${pence(diff)} ${diff > 0 ? 'more' : 'less'} each`
-      return `${supplier} can't supply ${what}. Swap for ${a.proposed.name ?? itemName(a.proposed.supplierItemId)}, ${cost}?`
+      return `${supplier} can't supply ${what}. Swap for ${(a.proposed.name ?? itemName(a.proposed.supplierItemId)).replace(/ \(demo\)$/, '')}, ${cost}?`
     }
     case 'backorder':
       return `${supplier} can't send ${what} yet. Back-ordered until ${a.proposed.eta ? day(a.proposed.eta) : 'a later date'}. Wait for it?`
@@ -68,7 +68,7 @@ export async function changesFor(user: User | undefined, opts: { clinicalOnly?: 
     for (const a of po.amendments ?? []) {
       const d = canDecide(user, po, a)
       if (!d.ok || (opts.clinicalOnly && !d.clinical)) continue
-      out.push({ po, amendment: a, sentence: changeSentence(a, po.lines[a.lineIndex], sName.get(po.supplierId) ?? 'The supplier', itemName), reason: a.reason, clinical: d.clinical })
+      out.push({ po, amendment: a, sentence: changeSentence(a, a.was ? { ...po.lines[a.lineIndex], ...a.was } : po.lines[a.lineIndex], sName.get(po.supplierId) ?? 'The supplier', itemName), reason: a.reason, clinical: d.clinical })
     }
   }
   return out.sort((x, y) => x.amendment.at.localeCompare(y.amendment.at))
