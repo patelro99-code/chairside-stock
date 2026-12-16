@@ -14,7 +14,7 @@ import type { POStatus } from '../lib/types'
 
 const BOARD: { title: string; statuses: POStatus[] }[] = [
   { title: 'Draft', statuses: ['draft', 'rejected'] },
-  { title: 'Approval', statuses: ['pending_approval'] },
+  { title: 'Approval', statuses: ['pending_approval', 'changes_proposed'] },
   { title: 'To send', statuses: ['approved', 'sending', 'send_failed'] },
   { title: 'With supplier', statuses: ['sent', 'acknowledged', 'dispatched'] },
   { title: 'Delivered', statuses: ['part_received', 'received'] },

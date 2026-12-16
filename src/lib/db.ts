@@ -3,8 +3,9 @@
 
 import Dexie, { type Table } from 'dexie'
 import type {
-  Appointment, AuditEntry, Batch, ChairsideRequest, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
-  Movement, Payment, Photo, Product, PurchaseOrder, StockLevelRule, Supplier, SupplierItem, SyncConflict, User,
+  AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
+  Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
+  SupplierOrg, SupplierUser, SyncConflict, User,
 } from './types'
 
 export interface OutboxEntry {
@@ -13,6 +14,11 @@ export interface OutboxEntry {
   op: 'upsert' | 'delete'
   row: Record<string, unknown>
   at: string
+  /** Sync confidence: set on the head row when a push of it fails, so a stuck change is visible. */
+  attempts?: number
+  lastError?: string
+  lastTriedAt?: string
+  firstFailedAt?: string
 }
 
 export interface Meta { key: string; value: unknown }
@@ -37,6 +43,15 @@ export class ChairsideDB extends Dexie {
   audit!: Table<AuditEntry, string>
   appointments!: Table<Appointment, string>
   photos!: Table<Photo, string>
+  returns!: Table<ReturnRequest, string>
+  creditNotes!: Table<CreditNote, string>
+  supplierOrgs!: Table<SupplierOrg, string>
+  supplierAccounts!: Table<PracticeSupplierAccount, string>
+  supplierUsers!: Table<SupplierUser, string>
+  asns!: Table<AdvanceShipNotice, string>
+  priceProposals!: Table<PriceProposal, string>
+  notifications!: Table<AppNotification, string>
+  stocktakes!: Table<StocktakeSession, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -71,6 +86,22 @@ export class ChairsideDB extends Dexie {
       conflicts: 'id, resolved, at',
       audit: 'id, at, entity, seq',
     })
+    // v3: returns to suppliers and their credit notes. Existing stores unchanged.
+    this.version(3).stores({
+      returns: 'id, poId, status',
+      creditNotes: 'id, supplierId, poId, status',
+    })
+    // v4: the supplier network. Supplier users live in their own table, never in users. Existing stores unchanged.
+    this.version(4).stores({
+      supplierOrgs: 'id',
+      supplierAccounts: 'id, supplierId, supplierOrgId',
+      supplierUsers: 'id, supplierOrgId',
+      asns: 'id, poId, supplierOrgId, status, sentAt',
+      priceProposals: 'id, supplierOrgId, status, effectiveFrom',
+      notifications: 'id, audience, at, readAt',
+    })
+    // v5: timed stock-takes for the pilot panel.
+    this.version(5).stores({ stocktakes: 'id, locationId, at' })
   }
 }
 

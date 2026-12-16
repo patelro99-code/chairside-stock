@@ -3,14 +3,14 @@
 
 import { db, nowIso, uid } from './db'
 import { assertTransition, PO_FLOW, PO_OPEN, PO_RECEIVABLE } from './machine'
-import { approvalRoute, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
-import { audit, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
+import { approvalRoute, bestAndFastest, compareOffers, deliveryFor, DEFAULT_VAT, planBasket, vatOf, type Strategy } from './pricing'
+import { accountForSupplier, accountNumberFor, audit, notify, findOrCreateBatch, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
 import { deriveLevels, descendants, sitePositions, daysUntil, type Position } from './stock'
 import { emailAdapter } from './integrations'
 import { poEmail, poFileName, poPdf, type PODocContext } from './podoc'
 import { can } from './permissions'
 import type {
-  DiscrepancyKind, EmailDispatch, GoodsReceipt, Movement, OrderLine, POStatus, PurchaseOrder, ReceiptLine, Supplier, User,
+  Category, DiscrepancyKind, EmailDispatch, POAmendment, PracticeSupplierAccount, PriceProposal, SignOffRole, Role, SupplierItem, GoodsReceipt, Movement, OrderLine, POStatus, PurchaseOrder, ReceiptLine, Supplier, User,
 } from './types'
 
 export class ConflictError extends Error {}
@@ -71,6 +71,12 @@ function totals(lines: OrderLine[], supplier: Supplier) {
   const vatPence = lines.reduce((s, l) => s + vatOf(l.packs * l.unitPricePence, l.vatRate ?? DEFAULT_VAT), 0) + vatOf(deliveryPence)
   return { subtotalPence, deliveryPence, vatPence, totalPence: subtotalPence + deliveryPence + vatPence }
 }
+
+/** Totals and approval route worked out again for the order's current lines. */
+export async function priced(po: PurchaseOrder): Promise<PurchaseOrder> { return recalc(po) }
+
+/** "Northfield" from "Northfield Dental Supply (demo)": how the screens name a portal supplier. */
+export const shortName = (name: string) => name.split(' (')[0].split(' ')[0]
 
 async function recalc(po: PurchaseOrder): Promise<PurchaseOrder> {
   const supplier = (await db.suppliers.get(po.supplierId))!
@@ -183,6 +189,39 @@ export async function setDraftLine(siteId: string, supplierItemId: string, packs
   })
 }
 
+/**
+ * Tomorrow's list: put the fastest in-stock offer for each short item on a draft order and mark that order
+ * urgent with the date it is needed by. Lines go through setDraftLine(), so the usual one-draft-per-supplier
+ * and no-duplicates rules hold. Nothing is sent: the order still needs approving.
+ */
+export async function orderFastest(siteId: string, needs: { productIds: string[]; units: number }[], neededBy: string) {
+  await requireUser('draft_order')
+  return tx(async () => {
+    const [items, suppliers, ticked] = await Promise.all([db.supplierItems.toArray(), db.suppliers.toArray(), tickedSupplierIds()])
+    const poIds = new Set<string>()
+    const unsourced: string[] = []
+    for (const n of needs) {
+      const offers = n.productIds.flatMap((pid) => compareOffers(pid, n.units, items, suppliers, ticked)).filter((o) => o.inStock)
+      const fastest = bestAndFastest(offers).fastest
+      if (!fastest) { unsourced.push(n.productIds[0]); continue }
+      const existing = (await db.pos.where('status').equals('draft').toArray()).find((p) => p.siteId === siteId && p.supplierId === fastest.supplier.id)
+      const have = existing?.lines.find((l) => l.supplierItemId === fastest.item.id)?.packs ?? 0
+      const po = await setDraftLine(siteId, fastest.item.id, Math.max(have, fastest.packs))
+      poIds.add(po.id)
+    }
+    const u = await requireUser('draft_order')
+    const out = []
+    for (const id of poIds) {
+      const po = await loadPO(id)
+      const next = { ...po, urgent: true, neededBy: po.neededBy && po.neededBy < neededBy ? po.neededBy : neededBy, version: po.version + 1 }
+      await write('pos', next)
+      await audit(u, 'po_marked_urgent', 'purchase_order', id, `${po.ref}: needed by ${neededBy}`)
+      out.push(next)
+    }
+    return { orders: out, unsourced }
+  })
+}
+
 // ---------- approval ----------
 
 export async function submitPO(id: string, expectedVersion?: number) {
@@ -262,7 +301,7 @@ export async function poContext(po: PurchaseOrder): Promise<PODocContext> {
     po, supplier: supplier!, site, practiceName: PRACTICE_NAME,
     products: new Map(products.map((p) => [p.id, p])), items: new Map(items.map((i) => [i.id, i])),
     deliveryAddress: `${PRACTICE_NAME}, ${site?.name ?? ''} site (demo address)`,
-    accountNumber: (await db.meta.get(`account:${po.supplierId}`))?.value as string | undefined,
+    accountNumber: await accountNumberFor(po.supplierId),
     approvedByName: po.approvedBy === 'system' ? 'auto-approval rules' : approver?.name,
   }
 }
@@ -271,11 +310,13 @@ export async function poContext(po: PurchaseOrder): Promise<PODocContext> {
  * Email the PO with its PDF. Two transactions around the send so a failure is recorded
  * (send_failed + the error) and can be retried; a PO already sent can't be sent again.
  */
-export async function sendPO(id: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendPO(id: string): Promise<{ ok: boolean; error?: string; channel?: 'portal' | 'email' }> {
   const u = await requireUser('send_po')
   const po = await loadPO(id)
   const sending = move(po, 'sending', u)
   const supplier = (await db.suppliers.get(po.supplierId))!
+  const account = await accountForSupplier(po.supplierId)
+  if (account?.portal === 'active') return sendToPortal(u, po, supplier, account)
   if (!supplier.orderEmail) throw new Error(`${supplier.name} doesn't take orders by email. Use the links and checklist, then mark it as placed.`)
   await tx(async () => { await write('pos', sending) })
   const ctx = await poContext(sending)
@@ -299,6 +340,25 @@ export async function sendPO(id: string): Promise<{ ok: boolean; error?: string 
     await write('pos', next)
     await audit(u, result.ok ? 'po_emailed' : 'po_email_failed', 'purchase_order', id, result.ok ? `${po.ref} to ${d.to}` : `${po.ref}: ${result.error}`)
     return result.ok ? { ok: true } : { ok: false, error: result.error }
+  })
+}
+
+/** The supplier's portal is switched on: the order lands there instead of an email. Nothing is emailed. */
+async function sendToPortal(u: User, po: PurchaseOrder, supplier: Supplier, account: PracticeSupplierAccount) {
+  return tx(async () => {
+    const cur = await loadPO(po.id)
+    const note = `Sent to ${shortName(supplier.name)}'s portal`
+    const at = nowIso()
+    const next: PurchaseOrder = { ...move(move(cur, 'sending', u), 'sent', u, note), sentAt: at, supplierOrgId: account.supplierOrgId, amendments: cur.amendments ?? [] }
+    await write('pos', next)
+    const prior = await db.emails.where('poId').equals(po.id).count()
+    await write('emails', {
+      id: uid(), poId: po.id, to: `${supplier.name} portal`, subject: `Order ${po.ref}`, body: '(sent to the supplier portal)', attachmentName: poFileName(po),
+      status: 'sent', attempts: prior + 1, channel: 'portal', providerRef: `portal-${po.id}`, at, by: u.id,
+    } satisfies EmailDispatch)
+    await notify({ audience: `org:${account.supplierOrgId}`, kind: 'new_order', text: `New order ${po.ref} from ${PRACTICE_NAME}${po.urgent ? ` (needed by ${po.neededBy})` : ''}`, poId: po.id, action: true })
+    await audit(u, 'po_sent_portal', 'purchase_order', po.id, `${po.ref}: ${note}`)
+    return { ok: true, channel: 'portal' as const }
   })
 }
 
@@ -356,10 +416,12 @@ export const SHORT_DATED_DAYS = 90
  * recalled batches are refused; damaged units are not accepted; short and over deliveries
  * and short-dated stock are flagged. Accepted units become 'receive' movements.
  */
-export async function receiveGoods(poId: string, locationId: string, input: ReceiveInput[]): Promise<GoodsReceipt> {
+export async function receiveGoods(poId: string, locationId: string, input: ReceiveInput[], opts: { asnId?: string } = {}): Promise<GoodsReceipt> {
   const u = await requireUser('receive')
   return tx(async () => {
     const po = await loadPO(poId)
+    const asn = opts.asnId ? await db.asns.get(opts.asnId) : undefined
+    if (opts.asnId && (!asn || asn.poId !== poId)) throw new Error('That shipment is not for this order')
     if (!PO_RECEIVABLE.includes(po.status)) throw new Error(`Can't book in an order that is ${po.status.replace(/_/g, ' ')}`)
     const items = new Map((await db.supplierItems.toArray()).map((i) => [i.id, i]))
     const lines = po.lines.map((l) => ({ ...l }))
@@ -384,6 +446,14 @@ export async function receiveGoods(poId: string, locationId: string, input: Rece
         else if (r.expiry && daysUntil(r.expiry) < SHORT_DATED_DAYS) { discrepancy = 'short_dated'; note = `Only ${daysUntil(r.expiry)} days of shelf life` }
       }
       if (!discrepancy && (r.damagedUnits ?? 0) > 0) { discrepancy = 'damaged'; note = `${r.damagedUnits} damaged, not accepted` }
+      // The ASN pre-fills; the scan decides. A lot the supplier didn't list is recorded, and the scanned lot is what is stored.
+      if (asn && r.lot && product?.trackBatch) {
+        const listed = asn.lines.filter((a) => a.productId === r.productId).map((a) => a.lot)
+        if (!listed.includes(r.lot)) {
+          const msg = `Lot ${r.lot} was not on the supplier's shipping note (${listed.filter(Boolean).join(', ') || 'no lot listed'})`
+          if (!discrepancy) { discrepancy = 'asn_mismatch'; note = msg } else note = `${note ?? ''}; ${msg}`
+        }
+      }
       if (line && accepted > 0) {
         const ordered = line.packs * (items.get(line.supplierItemId)?.packQty ?? 1)
         const before = line.receivedUnits ?? 0
@@ -413,6 +483,8 @@ export async function receiveGoods(poId: string, locationId: string, input: Rece
     await write('pos', next)
     const receipt: GoodsReceipt = { id: uid(), poId, siteId: po.siteId, locationId, lines: out, receivedBy: u.id, at }
     await write('receipts', receipt)
+    if (asn) await write('asns', { ...asn, status: 'received' as const })
+    if (po.supplierOrgId) await notify({ audience: `org:${po.supplierOrgId}`, kind: 'delivered', text: `${po.ref} ${complete ? 'delivered' : 'part delivered'}`, poId, action: false })
     const issues = out.filter((o) => o.discrepancy)
     await audit(u, 'goods_in', 'purchase_order', poId, `${po.ref}: ${out.reduce((s, o) => s + o.accepted, 0)} units in${issues.length ? `, ${issues.length} discrepanc${issues.length > 1 ? 'ies' : 'y'}` : ''}`)
     return receipt
@@ -436,4 +508,111 @@ export async function receivableFor(siteId: string, productId?: string) {
   const pos = (await db.pos.toArray()).filter((p) => p.siteId === siteId && PO_RECEIVABLE.includes(p.status))
   return pos.filter((p) => !productId || p.lines.some((l) => l.productId === productId))
     .sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''))
+}
+
+// ---------- supplier changes (clinic side) ----------
+
+/** Which practice roles can give each kind of sign-off on a supplier's proposed change. */
+export const SIGN_OFF_BY: Record<SignOffRole, Role[]> = {
+  clinician: ['dentist', 'associate', 'owner'],
+  manager: ['manager', 'owner'],
+  owner: ['owner'],
+}
+
+export interface ChangeDecision { amendmentId: string; accept: boolean; reason?: string }
+
+/** Apply accepted amendments to the lines. Rejected ones leave the original line as it was. Pure. */
+export function applyAmendments(lines: OrderLine[], amendments: POAmendment[], items: Map<string, SupplierItem>): OrderLine[] {
+  const out = lines.map((l) => ({ ...l }))
+  const drop = new Set<number>()
+  for (const a of amendments.filter((x) => x.status === 'accepted')) {
+    const l = out[a.lineIndex]
+    if (!l) continue
+    if (a.kind === 'substitute' && a.proposed.supplierItemId) {
+      const it = items.get(a.proposed.supplierItemId)
+      out[a.lineIndex] = { ...l, productId: it?.productId ?? l.productId, supplierItemId: a.proposed.supplierItemId, unitPricePence: a.proposed.unitPricePence ?? it?.pricePence ?? l.unitPricePence, packs: a.proposed.packs ?? l.packs, vatRate: it?.vatRate ?? l.vatRate }
+    } else if (a.kind === 'quantity' && a.proposed.packs !== undefined) out[a.lineIndex] = { ...l, packs: a.proposed.packs }
+    else if (a.kind === 'price' && a.proposed.unitPricePence !== undefined) out[a.lineIndex] = { ...l, unitPricePence: a.proposed.unitPricePence }
+    else if (a.kind === 'backorder') out[a.lineIndex] = { ...l, backorderedUntil: a.proposed.eta }
+    else if (a.kind === 'cancel_line') drop.add(a.lineIndex)
+  }
+  return out.filter((_, i) => !drop.has(i))
+}
+
+/**
+ * The practice answers the supplier's proposed changes. Each accept adds the sign-offs this person can give;
+ * an amendment is accepted once every role it needs has signed. Whoever raised a manual order can't give the
+ * money sign-off (as in approvePO). When nothing is pending, accepted changes are applied, totals and the
+ * approval route are worked out again, and the order goes back to acknowledged.
+ */
+export async function respondToChanges(poId: string, decisions: ChangeDecision[], expectedVersion?: number) {
+  const u = await requireUser()
+  return tx(async () => {
+    const po = await loadPO(poId, expectedVersion)
+    if (po.status !== 'changes_proposed') throw new Error('There are no changes waiting on this order')
+    const at = nowIso()
+    const amendments = (po.amendments ?? []).map((a) => ({ ...a, signOffs: [...a.signOffs] }))
+    for (const d of decisions) {
+      const a = amendments.find((x) => x.id === d.amendmentId)
+      if (!a || a.status !== 'pending') throw new Error('That change has already been decided')
+      const mine = a.needs.filter((r) => SIGN_OFF_BY[r].includes(u.role) && !a.signOffs.some((s) => s.role === r))
+      const money = (r: SignOffRole) => r === 'manager' || r === 'owner'
+      const allowed = mine.filter((r) => !(money(r) && po.source === 'manual' && po.createdBy === u.id))
+      const general = a.needs.length === 0 && (can(u.role, 'approve_order') || can(u.role, 'draft_order'))
+      if (!allowed.length && !general) {
+        if (mine.length) throw new PermissionError('You raised this order, so someone else must sign off the extra cost')
+        throw new PermissionError(`This change needs ${a.needs.join(' and ')} sign-off`)
+      }
+      if (!d.accept) { a.status = 'rejected'; a.decidedAt = at; continue }
+      for (const r of allowed) a.signOffs.push({ role: r, userId: u.id, at })
+      if (a.needs.every((r) => a.signOffs.some((s) => s.role === r))) { a.status = 'accepted'; a.decidedAt = at }
+    }
+    let next: PurchaseOrder = { ...po, amendments, version: po.version + 1 }
+    const pending = amendments.filter((a) => a.status === 'pending')
+    if (!pending.length) {
+      const items = new Map((await db.supplierItems.toArray()).map((i) => [i.id, i]))
+      const accepted = amendments.filter((a) => a.status === 'accepted')
+      next = await recalc({ ...next, lines: applyAmendments(po.lines, amendments, items) })
+      next = { ...move({ ...next, version: po.version }, 'acknowledged', u, `${accepted.length} change(s) accepted, ${amendments.length - accepted.length} kept as ordered`), acknowledgedAt: po.acknowledgedAt ?? at }
+      if (po.supplierOrgId) await notify({ audience: `org:${po.supplierOrgId}`, kind: 'change_decided', text: `${po.ref}: ${accepted.length} change(s) accepted, ${amendments.length - accepted.length} declined. Ready to dispatch.`, poId, action: true })
+    }
+    await write('pos', next)
+    await audit(u, 'po_changes_answered', 'purchase_order', poId, decisions.map((d) => `${d.accept ? 'accept' : 'reject'} ${d.amendmentId}`).join(', '))
+    return next
+  })
+}
+
+/** The practice lets a supplier propose swaps in more categories (e.g. components), or fewer. */
+export async function setNoSubstitute(accountId: string, categories: Category[]) {
+  const u = await requireUser('edit_catalogue')
+  return tx(async () => {
+    const a = await db.supplierAccounts.get(accountId)
+    if (!a) throw new Error('Account not found')
+    await write('supplierAccounts', { ...a, noSubstituteCategories: categories })
+    await audit(u, 'no_substitute_set', 'supplier_account', accountId, categories.join(', ') || 'none')
+  })
+}
+
+/** Accept a supplier's dated price list: the practice's prices change; approved orders keep their frozen prices. */
+export async function acceptPriceList(proposalId: string) {
+  const u = await requireUser('edit_catalogue')
+  return tx(async () => {
+    const p = await db.priceProposals.get(proposalId)
+    if (!p) throw new Error('Price list not found')
+    if (p.status !== 'pending') throw new Error('This price list has already been decided')
+    const items = await db.supplierItems.where('supplierId').equals(p.supplierId).toArray()
+    let changed = 0
+    const skipped: string[] = []
+    for (const r of p.rows) {
+      const it = items.find((i) => i.id === r.supplierItemId || i.sku === r.sku)
+      if (!it) { skipped.push(r.sku); continue }
+      await write('supplierItems', { ...it, pricePence: r.pricePence, packQty: r.packQty ?? it.packQty, priceUpdatedAt: p.effectiveFrom > nowIso().slice(0, 10) ? p.effectiveFrom : nowIso() })
+      changed++
+    }
+    const next: PriceProposal = { ...p, status: 'accepted', decidedBy: u.id, decidedAt: nowIso() }
+    await write('priceProposals', next)
+    await notify({ audience: `org:${p.supplierOrgId}`, kind: 'price_list', text: `Price list from ${p.effectiveFrom} accepted`, action: false })
+    await audit(u, 'price_list_accepted', 'price_proposal', proposalId, `${changed} price(s) updated${skipped.length ? `; not in catalogue: ${skipped.join(', ')}` : ''}`)
+    return { changed, skipped }
+  })
 }

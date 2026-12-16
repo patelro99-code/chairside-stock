@@ -1,11 +1,13 @@
 // All writes go through here: permission check, local write, audit entry, outbox entry.
 
 import { db, nowIso, uid } from './db'
-import { can, type Action } from './permissions'
+import { can, canSupplier, type Action, type SupplierAction } from './permissions'
 import { auditDigest, GENESIS } from './hash'
+import { describeOutboxRow, LEDGER_TABLES } from './sync'
 import { DEFAULT_SETTINGS } from './pricing'
 import type {
-  AuditEntry, Batch, ImplantRecord, Location, Movement, Product, Settings, StockLevelRule, Supplier, SupplierItem, User,
+  AppNotification, AuditEntry, Batch, ImplantRecord, Location, Movement, PracticeSupplierAccount, Product, PurchaseOrder, Settings,
+  StockLevelRule, Supplier, SupplierItem, SupplierUser, User,
 } from './types'
 
 export const PRACTICE_ID = 'practice-demo'
@@ -28,11 +30,77 @@ export async function requireUser(action?: Action): Promise<User> {
   return u
 }
 
+// ---------- principals: practice staff or a supplier portal user ----------
+
+export type Principal = { kind: 'practice'; user: User } | { kind: 'supplier'; user: SupplierUser }
+
+/** Whoever is selected on this device. A supplier id finds no practice user, so every clinic action refuses it. */
+export async function currentPrincipal(): Promise<Principal | undefined> {
+  const m = await db.meta.get('currentUserId')
+  if (!m) return undefined
+  const u = await db.users.get(m.value as string)
+  if (u) return { kind: 'practice', user: u }
+  const s = await db.supplierUsers.get(m.value as string)
+  return s ? { kind: 'supplier', user: s } : undefined
+}
+
+export interface SupplierContext { user: SupplierUser; account: PracticeSupplierAccount; po?: PurchaseOrder }
+
+/** The practice's account with the supplier behind a directory Supplier row. */
+export async function accountForSupplier(supplierId: string): Promise<PracticeSupplierAccount | undefined> {
+  return (await db.supplierAccounts.where('supplierId').equals(supplierId).toArray()).find((a) => a.practiceId === PRACTICE_ID)
+}
+
+/**
+ * The supplier-side gate. Checks the supplier role can do the action, that the record (an order, an account,
+ * a return or a supplier item) belongs to this supplier's org, and that the practice has switched the portal on.
+ * Any failure is the same PermissionError, so another org's ids reveal nothing.
+ */
+export async function requireSupplier(action: SupplierAction, recordId?: string): Promise<SupplierContext> {
+  const p = await currentPrincipal()
+  if (!p || p.kind !== 'supplier') throw new PermissionError('Only a supplier can do this')
+  const user = p.user
+  if (!canSupplier(user.role, action)) throw new PermissionError(`${user.role.replace('_', ' ')} cannot ${action.replace(/_/g, ' ')}`)
+  const notFound = () => new PermissionError('Not found')
+  let account: PracticeSupplierAccount | undefined
+  let po: PurchaseOrder | undefined
+  if (!recordId) {
+    account = (await db.supplierAccounts.where('supplierOrgId').equals(user.supplierOrgId).toArray()).find((a) => a.portal === 'active')
+  } else if ((po = await db.pos.get(recordId))) {
+    account = await accountForSupplier(po.supplierId)
+  } else if ((account = await db.supplierAccounts.get(recordId))) {
+    // the account itself
+  } else {
+    const ret = await db.returns.get(recordId)
+    const item = ret ? undefined : await db.supplierItems.get(recordId)
+    if (ret) { po = await db.pos.get(ret.poId); account = await accountForSupplier(ret.supplierId) }
+    else if (item) account = await accountForSupplier(item.supplierId)
+  }
+  if (!account || account.supplierOrgId !== user.supplierOrgId) throw notFound()
+  if (po && po.supplierOrgId && po.supplierOrgId !== user.supplierOrgId) throw notFound()
+  if (account.portal !== 'active') throw new PermissionError('The practice has not switched on the portal for your account')
+  return { user, account, po }
+}
+
+/** Write one notification row. Call inside tx. */
+export async function notify(n: Omit<AppNotification, 'id' | 'at'>) {
+  const row: AppNotification = { ...n, id: uid(), at: nowIso() }
+  await write('notifications', row)
+  return row
+}
+
+export async function accountNumberFor(supplierId: string): Promise<string | undefined> {
+  return (await accountForSupplier(supplierId))?.accountNumber ?? ((await db.meta.get(`account:${supplierId}`))?.value as string | undefined)
+}
+
 export const TABLE_NAMES = {
   locations: 'locations', products: 'products', suppliers: 'suppliers', supplierItems: 'supplier_items',
   rules: 'stock_level_rules', batches: 'batches', movements: 'movements', pos: 'purchase_orders',
   emails: 'email_dispatches', receipts: 'goods_receipts', invoices: 'invoices', payments: 'payments',
   requests: 'chairside_requests', implants: 'implant_records', audit: 'audit_log',
+  returns: 'return_requests', creditNotes: 'credit_notes',
+  supplierOrgs: 'supplier_orgs', supplierAccounts: 'practice_supplier_accounts', supplierUsers: 'supplier_memberships',
+  asns: 'asns', priceProposals: 'price_proposals', notifications: 'notifications', stocktakes: 'stocktake_sessions',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */
@@ -51,12 +119,13 @@ export function tx<T>(fn: () => Promise<T>): Promise<T> {
  * Append to the audit log. Entries are hash-chained (each hash covers the previous one),
  * so editing or deleting any past entry is detectable; the server table is insert-only too.
  */
-export async function audit(user: User, action: string, entity: string, entityId: string, detail?: string) {
+export async function audit(user: User | SupplierUser | { id: string }, action: string, entity: string, entityId: string, detail?: string) {
   return tx(async () => {
     const last = await db.audit.orderBy('seq').last()
     const seq = (last?.seq ?? 0) + 1
     const prevHash = last?.hash ?? GENESIS
     const e: AuditEntry = { id: uid(), practiceId: PRACTICE_ID, userId: user.id, action, entity, entityId, detail, at: nowIso(), seq, prevHash }
+    if ('supplierOrgId' in user) e.actorKind = 'supplier'
     e.hash = auditDigest(prevHash, e)
     await write('audit', e)
     return e
@@ -83,7 +152,7 @@ export async function saveSettings(patch: Partial<Settings>) {
 export interface CountLine { productId: string; batchId?: string; qty: number }
 
 /** Save a stock-take for one shelf: one 'count' movement per line, grouped. */
-export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string) {
+export async function saveStocktake(locationId: string, lines: CountLine[], photoId?: string, seconds?: number) {
   const u = await requireUser('stocktake')
   const groupId = uid()
   const at = nowIso()
@@ -95,7 +164,8 @@ export async function saveStocktake(locationId: string, lines: CountLine[], phot
       }
       await write('movements', m)
     }
-    await audit(u, 'stocktake', 'location', locationId, `${lines.length} lines counted`)
+    if (seconds !== undefined) await write('stocktakes', { id: uid(), locationId, groupId, lines: lines.length, seconds: Math.max(0, Math.round(seconds)), userId: u.id, at })
+    await audit(u, 'stocktake', 'location', locationId, `${lines.length} lines counted${seconds !== undefined ? ` in ${Math.round(seconds)}s` : ''}`)
     return groupId
   })
 }
@@ -212,4 +282,30 @@ export async function upsertLocation(l: Location) {
 }
 export async function upsertRule(r: StockLevelRule) {
   const u = await requireUser('edit_levels'); await write('rules', r); await audit(u, 'upsert', 'rule', r.id, `min ${r.min} max ${r.max}`)
+}
+
+/** Tomorrow's list: someone without ordering rights flags a shortfall for the practice manager. */
+export async function reportShortfall(siteId: string, date: string, summary: string) {
+  const u = await requireUser()
+  return tx(async () => {
+    await audit(u, 'shortfall_reported', 'appointment_day', `${siteId}:${date}`, summary)
+    await notify({ audience: 'role:manager', kind: 'shortfall', text: summary, action: true })
+  })
+}
+
+/**
+ * A manager gives up on a stuck change that will never send (e.g. a catalogue edit the server rejects).
+ * Never for ledger tables: stock movements, the audit log, payments and orders are retried until they go.
+ * Returns recount: true so the screen can ask someone to recount what the lost change touched.
+ */
+export async function discardOutboxRow(seq: number) {
+  const u = await requireUser('discard_sync')
+  return tx(async () => {
+    const e = await db.outbox.get(seq)
+    if (!e) throw new Error('That change has already gone')
+    if (LEDGER_TABLES.has(e.table)) throw new PermissionError(`${describeOutboxRow(e)} is part of the practice's records and can't be discarded. Retry it instead.`)
+    await db.outbox.delete(seq)
+    await audit(u, 'sync_row_discarded', e.table, String(e.row.id ?? seq), `${describeOutboxRow(e)}: ${e.lastError ?? 'stuck'}`)
+    return { recount: true, what: describeOutboxRow(e) }
+  })
 }

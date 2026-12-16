@@ -5,6 +5,7 @@ import { gtinCheckDigit } from './gs1'
 import { PRACTICE_ID } from './repo'
 import { deliveryFor, vatOf } from './pricing'
 import type {
+  AppNotification, PracticeSupplierAccount, SupplierOrg, SupplierUser,
   Appointment, Batch, Category, ChairsideRequest, EmailDispatch, Invoice, Location, Movement, OrderLine, Product, PurchaseOrder,
   StockLevelRule, Supplier, SupplierItem, User,
 } from './types'
@@ -27,6 +28,10 @@ const DEMO_TERMS: Record<string, Partial<Supplier>> = {
   'sup-vs': { deliveryPence: 399, freeDeliveryOverPence: 4000, leadTimeDays: 4, onContract: false },
 }
 
+// v3: two clearly fictional portal suppliers. Real suppliers above stay directory entries with no portal users.
+DEMO_TERMS['sup-nf'] = { deliveryPence: 395, freeDeliveryOverPence: 5000, leadTimeDays: 2, onContract: true }
+DEMO_TERMS['sup-ax'] = { deliveryPence: 0, leadTimeDays: 2, onContract: true }
+
 const BASE_SUPPLIERS: Supplier[] = [
   { id: 'sup-hs', name: 'Henry Schein UK', tier: 'B', website: 'https://www.henryschein.co.uk', notes: 'Tier A candidate: ask about UK punchout.' },
   { id: 'sup-ke', name: 'Kent Express', tier: 'B', website: 'https://www.kentexpress.co.uk' },
@@ -41,10 +46,12 @@ const BASE_SUPPLIERS: Supplier[] = [
   { id: 'sup-op', name: 'Optident', tier: 'B', website: 'https://optident.co.uk', notes: 'Online shop, phone or email (sales@optident.co.uk is published on its site). Appears linked to Henry Schein ("Henry Schein essentials"): unconfirmed.' },
   { id: 'sup-tc', name: 'Trycare', tier: 'C', website: 'https://www.trycare.co.uk', notes: 'Orders online (account needed), by phone or via the area sales manager. No email ordering published.' },
   { id: 'sup-vs', name: 'VSDent', tier: 'C', website: 'https://vsdent.com', notes: 'Online store run by Value And Service Dental Supplies Ltd, High Wycombe. Ordering route beyond the webshop not published.' },
+  { id: 'sup-nf', name: 'Northfield Dental Supply (demo)', tier: 'B', website: 'https://northfield.example.com', notes: 'Fictional demo supplier with portal access.' },
+  { id: 'sup-ax', name: 'Apex Implant Co. (demo)', tier: 'B', website: 'https://apex-implants.example.com', notes: 'Fictional demo implant supplier with portal access.' },
 ]
 
 export const SUPPLIERS: Supplier[] = BASE_SUPPLIERS.map((s) => ({
-  ...s, ...DEMO_TERMS[s.id],
+  ...s, ...DEMO_TERMS[s.id], supplierOrgId: `org-${s.id.slice(4)}`,
   // Tier B take email orders. Demo addresses only: replace with the practice's real ordering address per supplier.
   orderEmail: s.tier === 'B' ? `orders-${s.id.slice(4)}@example.com` : undefined,
 }))
@@ -59,10 +66,10 @@ const gtin = (n: number) => {
 interface P { name: string; brand?: string; cat: Category; unit: string; batch?: boolean; coshh?: boolean; offers: [string, number, number][] }
 // offers: [supplierId, price in pence per pack, pack qty in product units]
 const PRODUCTS: P[] = [
-  { name: 'Nitrile exam gloves M', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-dd', 410, 1], ['sup-ds', 349, 1], ['sup-wr', 435, 1], ['sup-vs', 329, 1], ['sup-tc', 379, 1]] },
-  { name: 'Nitrile exam gloves S', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-ds', 349, 1]] },
+  { name: 'Nitrile exam gloves M', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-dd', 410, 1], ['sup-ds', 349, 1], ['sup-wr', 435, 1], ['sup-vs', 329, 1], ['sup-tc', 379, 1], ['sup-nf', 399, 1]] },
+  { name: 'Nitrile exam gloves S', cat: 'consumable', unit: 'box of 100', offers: [['sup-hs', 420, 1], ['sup-ke', 395, 1], ['sup-ds', 349, 1], ['sup-nf', 365, 1]] },
   { name: 'Type IIR face masks', cat: 'consumable', unit: 'box of 50', offers: [['sup-hs', 310, 1], ['sup-dd', 269, 1], ['sup-ds', 255, 1], ['sup-dk', 240, 1], ['sup-vs', 235, 1]] },
-  { name: 'Patient bibs', cat: 'consumable', unit: 'pack of 500', offers: [['sup-hs', 1450, 1], ['sup-dk', 1190, 1], ['sup-ds', 1250, 1]] },
+  { name: 'Patient bibs', cat: 'consumable', unit: 'pack of 500', offers: [['sup-hs', 1450, 1], ['sup-dk', 1190, 1], ['sup-ds', 1250, 1], ['sup-nf', 1150, 1]] },
   { name: 'Saliva ejectors', cat: 'consumable', unit: 'bag of 100', offers: [['sup-ke', 360, 1], ['sup-ds', 330, 1], ['sup-wr', 375, 1], ['sup-op', 340, 1]] },
   { name: 'Cotton rolls No.2', cat: 'consumable', unit: 'bag of 500', offers: [['sup-hs', 510, 1], ['sup-dd', 470, 1]] },
   { name: 'Universal composite A2', brand: 'Generic', cat: 'consumable', unit: 'syringe 4g', batch: true, offers: [['sup-hs', 2890, 1], ['sup-wr', 2750, 1], ['sup-ke', 2810, 1], ['sup-op', 2690, 1]] },
@@ -70,7 +77,7 @@ const PRODUCTS: P[] = [
   { name: 'Articaine 4% 1:100k cartridges', cat: 'medicine', unit: 'box of 50', batch: true, offers: [['sup-hs', 3950, 1], ['sup-ds', 3790, 1], ['sup-dd', 3850, 1]] },
   { name: 'Lidocaine 2% 1:80k cartridges', cat: 'medicine', unit: 'box of 50', batch: true, offers: [['sup-hs', 3100, 1], ['sup-ds', 2980, 1]] },
   { name: 'Alginate impression material', cat: 'consumable', unit: 'bag 500g', batch: true, coshh: true, offers: [['sup-ke', 690, 1], ['sup-wr', 720, 1]] },
-  { name: 'Sterilisation pouches 90x230', cat: 'consumable', unit: 'box of 200', offers: [['sup-hs', 890, 1], ['sup-ds', 799, 1], ['sup-dk', 760, 1], ['sup-tc', 745, 1]] },
+  { name: 'Sterilisation pouches 90x230', cat: 'consumable', unit: 'box of 200', offers: [['sup-hs', 890, 1], ['sup-ds', 799, 1], ['sup-dk', 760, 1], ['sup-tc', 745, 1], ['sup-nf', 815, 1]] },
   { name: 'Surface disinfectant wipes', cat: 'consumable', unit: 'tub of 200', coshh: true, offers: [['sup-hs', 650, 1], ['sup-ke', 610, 1], ['sup-ds', 590, 1]] },
   { name: 'Sutures 4-0 PTFE', cat: 'consumable', unit: 'box of 12', batch: true, offers: [['sup-hs', 9800, 1], ['sup-dsi', 10400, 1], ['sup-tc', 9450, 1]] },
   { name: 'Sutures 5-0 resorbable', cat: 'consumable', unit: 'box of 12', batch: true, offers: [['sup-hs', 6200, 1], ['sup-wr', 5990, 1]] },
@@ -101,7 +108,15 @@ const PRODUCTS: P[] = [
   { name: 'Sodium hypochlorite 3% 500ml', cat: 'consumable', unit: 'bottle', batch: true, coshh: true, offers: [['sup-hs', 720, 1], ['sup-ke', 690, 1], ['sup-op', 650, 1]] },
   { name: 'Rubber dam sheets medium', cat: 'consumable', unit: 'box of 36', offers: [['sup-hs', 1190, 1], ['sup-ds', 1090, 1], ['sup-wr', 1150, 1]] },
   { name: 'FFP3 respirator masks', cat: 'consumable', unit: 'box of 20', offers: [['sup-hs', 3200, 1], ['sup-ds', 2850, 1], ['sup-dk', 2700, 1]] },
-  { name: 'Disposable gowns', cat: 'consumable', unit: 'pack of 10', offers: [['sup-hs', 1650, 1], ['sup-ke', 1590, 1], ['sup-vs', 1450, 1]] },
+  { name: 'Disposable gowns', cat: 'consumable', unit: 'pack of 10', offers: [['sup-hs', 1650, 1], ['sup-ke', 1590, 1], ['sup-vs', 1450, 1], ['sup-nf', 1520, 1]] },
+  // v3: fictional Apex products (implant, component, biomaterial), named so they match no surgical kit line.
+  { name: 'Apex Tapered implant 4.0 x 10mm (demo)', brand: 'Apex (demo)', cat: 'implant', unit: 'each', batch: true, offers: [['sup-ax', 15900, 1]] },
+  { name: 'Apex Tapered implant 4.0 x 11.5mm (demo)', brand: 'Apex (demo)', cat: 'implant', unit: 'each', batch: true, offers: [['sup-ax', 15900, 1]] },
+  { name: 'Apex healing cap 4.0 x 4mm (demo)', brand: 'Apex (demo)', cat: 'component', unit: 'each', batch: true, offers: [['sup-ax', 3900, 1]] },
+  { name: 'Apex healing cap 4.0 x 5mm (demo)', brand: 'Apex (demo)', cat: 'component', unit: 'each', batch: true, offers: [['sup-ax', 4100, 1]] },
+  { name: 'Apex bovine bone granules 0.5g (demo)', brand: 'Apex (demo)', cat: 'biomaterial', unit: 'vial', batch: true, offers: [['sup-ax', 8900, 1]] },
+  // v3: Northfield's own alternative to the bibs, so a swap in the demo is a like-for-like one (40p more a pack).
+  { name: 'Blue patient bibs 3-ply (demo)', brand: 'Northfield (demo)', cat: 'consumable', unit: 'pack of 500', offers: [['sup-nf', 1190, 1]] },
 ]
 
 // Demo supplier stock: a few lines out of stock or slow, to show the comparison doing its job.
@@ -117,6 +132,27 @@ export const USERS: User[] = [
   { id: 'u-fin', name: 'Sam (finance lead)', role: 'finance', siteIds: ['site-n', 'site-s'], initials: 'SA' },
   { id: 'u-owner', name: 'Owner', role: 'owner', siteIds: ['site-n', 'site-s'], initials: 'OW' },
 ]
+
+// v3: supplier portal users, kept apart from practice staff. Fictional first names only.
+export const SUPPLIER_USERS: SupplierUser[] = [
+  { id: 'su-nf-rep', name: 'Holly (Northfield rep)', role: 'supplier_rep', supplierOrgId: 'org-nf' },
+  { id: 'su-nf-admin', name: 'Marcus (Northfield admin)', role: 'supplier_admin', supplierOrgId: 'org-nf' },
+  { id: 'su-ax-rep', name: 'Tom (Apex rep)', role: 'supplier_rep', supplierOrgId: 'org-ax' },
+  { id: 'su-ax-admin', name: 'Nina (Apex admin)', role: 'supplier_admin', supplierOrgId: 'org-ax' },
+]
+
+const PORTAL = new Set(['sup-nf', 'sup-ax'])
+
+export const SUPPLIER_ORGS: SupplierOrg[] = SUPPLIERS.map((s) => ({
+  id: s.supplierOrgId!, name: s.name, verified: false,
+  ...(PORTAL.has(s.id) ? { demo: true, contactEmail: `support-${s.id.slice(4)}@example.com`, defaultLeadTimeDays: s.leadTimeDays } : {}),
+}))
+
+export const SUPPLIER_ACCOUNTS: PracticeSupplierAccount[] = SUPPLIERS.map((s) => ({
+  id: `acct-${s.id.slice(4)}`, practiceId: PRACTICE_ID, supplierId: s.id, supplierOrgId: s.supplierOrgId!,
+  portal: PORTAL.has(s.id) ? 'active' : 'off', noSubstituteCategories: ['implant', 'component', 'biomaterial'],
+  ...(s.id === 'sup-nf' ? { accountNumber: 'NF-20418', creditTermsDays: 30 } : s.id === 'sup-ax' ? { accountNumber: 'AX-7731', creditTermsDays: 30 } : {}),
+}))
 
 function buildLocations(): Location[] {
   const L: Location[] = [{ id: 'prac', practiceId: PRACTICE_ID, parentId: null, kind: 'practice', name: 'Riverside Dental Group (demo)', code: 'RDG' }]
@@ -158,7 +194,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 5
+export const SEED_VERSION = 6
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false
@@ -168,6 +204,9 @@ export async function seedDemo(force = false) {
     await db.locations.bulkAdd(locations)
     await db.suppliers.bulkAdd(SUPPLIERS)
     await db.users.bulkAdd(USERS)
+    await db.supplierOrgs.bulkAdd(SUPPLIER_ORGS)
+    await db.supplierAccounts.bulkAdd(SUPPLIER_ACCOUNTS)
+    await db.supplierUsers.bulkAdd(SUPPLIER_USERS)
 
     const products: Product[] = []
     const items: SupplierItem[] = []
@@ -186,6 +225,7 @@ export async function seedDemo(force = false) {
         id: `si-${i + 1}-${j}`, productId: id, supplierId: sid, sku: `${sid.slice(4).toUpperCase()}-${1000 + i * 7 + j}`,
         pricePence: price, packQty: pack, priceUpdatedAt: nowIso(), vatRate: 0.2,
         inStock: !OUT_OF_STOCK.has(`si-${i + 1}-${j}`), leadTimeDays: SLOW.get(`si-${i + 1}-${j}`),
+        ...(PORTAL.has(sid) ? { stockUpdatedAt: nowIso() } : {}),
       }))
       // two lots for batch-tracked products: one expiring soon to show alerts
       const lots: Batch[] = []
@@ -243,12 +283,15 @@ export async function seedDemo(force = false) {
       { id: 'a3', siteId: 'site-n', date: isoIn(1), treatment: 'Surgical extraction' },
       { id: 'a4', siteId: 'site-s', date: isoIn(2), treatment: 'Implant placement' },
       { id: 'a5', siteId: 'site-s', date: isoIn(2), treatment: 'Bone graft' },
+      // v6: two more implant placements tomorrow, so Northgate is one healing abutment short (Tomorrow's list demo)
+      { id: 'a6', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement', clinicianId: 'u-assoc' },
+      { id: 'a7', siteId: 'site-n', date: isoIn(1), treatment: 'Implant placement', clinicianId: 'u-assoc' },
     ]
     await db.appointments.bulkAdd(appts)
     await db.meta.put({ key: 'seeded', value: SEED_VERSION })
     await db.meta.put({ key: 'currentUserId', value: 'u-nurse' })
     await db.meta.put({ key: 'tickedSuppliers', value: SUPPLIERS.map((x) => x.id) })
-    await db.meta.put({ key: 'poSeq', value: 6 })
+    await db.meta.put({ key: 'poSeq', value: 8 })
   })
   return true
 }
@@ -283,9 +326,20 @@ async function seedWorkflow(pidOf: (name: string) => string, items: SupplierItem
     mk(4, 'site-s', 'sup-st', [['BLX implant 4.0', 3], ['Healing abutment', 2]], 'pending_approval', 0, { approvalReasons: ['Over the £250 auto-approve limit'] }),
     mk(5, 'site-n', 'sup-wr', [['Universal composite', 2, 2]], 'received', 8, { receivedAt: daysAgo(5) }),
     mk(6, 'site-n', 'sup-dd', [['Cotton rolls', 6, 6]], 'closed', 20, { receivedAt: daysAgo(17), closedAt: daysAgo(10) }),
+    // v3: one order waiting in each fictional supplier's portal
+    mk(7, 'site-n', 'sup-nf', [['Patient bibs', 2], ['Disposable gowns', 3]], 'sent', 0, { supplierOrgId: 'org-nf', amendments: [] }),
+    mk(8, 'site-s', 'sup-ax', [['Apex Tapered implant 4.0 x 10mm', 2], ['Apex healing cap 4.0 x 4mm', 2], ['Apex bovine bone', 1]], 'sent', 0, { supplierOrgId: 'org-ax', amendments: [] }),
   ]
   await db.pos.bulkAdd(pos)
-  const emailed: EmailDispatch[] = pos.filter((p) => p.sentAt && sById.get(p.supplierId)!.orderEmail).map((p) => ({
+  const portal = pos.filter((p) => PORTAL.has(p.supplierId))
+  await db.emails.bulkAdd(portal.map((p) => ({
+    id: `em-${p.id}`, poId: p.id, to: `${sById.get(p.supplierId)!.name} portal`, subject: `Order ${p.ref}`, body: '(sent to the supplier portal)',
+    attachmentName: `PO-${p.ref}.pdf`, status: 'sent' as const, attempts: 1, channel: 'portal' as const, providerRef: `portal-${p.id}`, at: p.sentAt!, by: 'u-pm',
+  })))
+  await db.notifications.bulkAdd(portal.map((p): AppNotification => ({
+    id: `nt-${p.id}`, audience: `org:${p.supplierOrgId}`, kind: 'new_order', text: `New order ${p.ref} from Riverside Dental Group (demo)`, poId: p.id, at: p.sentAt!, action: true,
+  })))
+  const emailed: EmailDispatch[] = pos.filter((p) => p.sentAt && sById.get(p.supplierId)!.orderEmail && !PORTAL.has(p.supplierId)).map((p) => ({
     id: `em-${p.id}`, poId: p.id, to: sById.get(p.supplierId)!.orderEmail!, subject: `Purchase order ${p.ref} from Riverside Dental Group (demo)`,
     body: '(sample)', attachmentName: `PO-${p.ref}.pdf`, status: 'sent', attempts: 1, providerRef: `mock-seed-${p.id}`, at: p.sentAt!, by: 'u-pm',
   }))
@@ -315,12 +369,5 @@ async function seedWorkflow(pidOf: (name: string) => string, items: SupplierItem
   ])
 }
 
-/** Kit needed per treatment type, for the evening-before surgical kit check. */
-export const KIT_BY_TREATMENT: Record<string, { match: string; perCase: number }[]> = {
-  'Implant placement': [
-    { match: 'implant drill kit', perCase: 1 }, { match: 'healing abutment', perCase: 1 },
-    { match: 'collagen membrane', perCase: 1 }, { match: 'sutures', perCase: 1 }, { match: 'sterile surgical drapes', perCase: 1 },
-  ],
-  'Surgical extraction': [{ match: 'sutures', perCase: 1 }, { match: 'articaine', perCase: 1 }],
-  'Bone graft': [{ match: 'xenograft', perCase: 1 }, { match: 'collagen membrane', perCase: 1 }, { match: 'sutures', perCase: 1 }],
-}
+// Kits now live in kits.ts; re-exported here so older imports keep working.
+export { KIT_BY_TREATMENT } from './kits'

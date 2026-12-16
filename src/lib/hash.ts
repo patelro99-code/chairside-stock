@@ -50,12 +50,15 @@ export function sha256Hex(text: string): string {
 export const GENESIS = '0'.repeat(64)
 
 /** The fields that are hashed, in a fixed order. */
-export function auditDigest(prevHash: string, e: { id: string; seq?: number; userId: string; action: string; entity: string; entityId: string; detail?: string; at: string }) {
-  return sha256Hex([prevHash, e.seq ?? '', e.id, e.userId, e.action, e.entity, e.entityId, e.detail ?? '', e.at].join('\u001f'))
+export function auditDigest(prevHash: string, e: { id: string; seq?: number; userId: string; action: string; entity: string; entityId: string; detail?: string; at: string; actorKind?: string }) {
+  // actorKind is hashed only when present, so every chain written before v3 still verifies.
+  const parts: (string | number)[] = [prevHash, e.seq ?? '', e.id, e.userId, e.action, e.entity, e.entityId, e.detail ?? '', e.at]
+  if (e.actorKind) parts.push(e.actorKind)
+  return sha256Hex(parts.join('\u001f'))
 }
 
 /** Walks the chain; returns the first broken entry's seq, or null when intact. */
-export function verifyChain(entries: { id: string; seq?: number; prevHash?: string; hash?: string; userId: string; action: string; entity: string; entityId: string; detail?: string; at: string }[]): number | null {
+export function verifyChain(entries: { id: string; seq?: number; prevHash?: string; hash?: string; userId: string; action: string; entity: string; entityId: string; detail?: string; at: string; actorKind?: string }[]): number | null {
   const chained = entries.filter((e) => e.seq !== undefined).sort((a, b) => a.seq! - b.seq!)
   let prev = GENESIS
   for (const e of chained) {

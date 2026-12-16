@@ -9,7 +9,10 @@ import { RequestCard, useOpenRequests, useTake } from '../pages/Requests'
 import { Empty, Icon, Todo, firstName, money, useWide } from './kit'
 import { loadTodo } from './data'
 import { Desk } from './Desk'
+import { ReadinessCard, TomorrowRow, useReadiness, READINESS_ROLES } from './Tomorrow'
 import type { Role } from '../lib/types'
+import { ChangesCard, useChanges } from '../components/Changes'
+import { loadClinicExtras } from './data'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -65,12 +68,17 @@ function NurseHome({ siteId }: { siteId: string }) {
 export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
   const user = useUser()
   const t = useLiveQuery(() => loadTodo(user, siteId), [user?.id, siteId])
+  const tomorrow = useReadiness(siteId)
+  const x = useLiveQuery(() => loadClinicExtras(user, siteId), [user?.id, siteId])
   if (!t) return null
   const manager = role === 'manager' || role === 'owner'
   const payer = role === 'finance' || role === 'owner'
   const rows = [
+    READINESS_ROLES.includes(role) && tomorrow?.r.appointments.length ? <TomorrowRow key="tmrw" view={tomorrow} /> : null,
     role === 'dentist' || role === 'associate' ? <Todo key="mine" to="/my-requests" icon="list" title={t.myOpen ? `${plural(t.myOpen, 'request')} on the way` : 'My requests'} sub={t.myOpen ? 'See who is bringing them' : 'Nothing on the way'} count={t.myOpen || undefined} /> : null,
     manager && t.ordersToApprove ? <Todo key="ord" to="/approve" icon="check" tone="urgent" title={`${plural(t.ordersToApprove, 'order')} to approve`} sub="Best prices already found" count={t.ordersToApprove} /> : null,
+    manager && x?.priceLists ? <Todo key="prices" to="/catalogue" icon="pound" title={`${plural(x.priceLists, 'price list')} to review`} sub="New prices from a supplier" count={x.priceLists} /> : null,
+    (manager || role === 'nurse') && x?.returnsToSend ? <Todo key="ret" to={`/po/${x.returnPoId}`} icon="truck" title={`${plural(x.returnsToSend, 'return')} to hand over`} sub="The supplier agreed to collect" count={x.returnsToSend} /> : null,
     manager && t.invoicesToCheck ? <Todo key="chk" to="/approve" icon="bill" title={`${plural(t.invoicesToCheck, 'invoice')} to check`} sub="Against what was delivered" count={t.invoicesToCheck} /> : null,
     payer && t.invoicesToPay ? <Todo key="pay" to="/invoices" icon="pound" tone="urgent" title={`${plural(t.invoicesToPay, 'invoice')} to pay`} sub="Checked and ready" count={t.invoicesToPay} /> : null,
     role === 'finance' && t.waitingForManager ? <Todo key="wait" to="/invoices" icon="clock" title={`${plural(t.waitingForManager, 'invoice')} with the manager`} sub="You'll see them once checked" count={t.waitingForManager} /> : null,
@@ -89,6 +97,9 @@ export function Home() {
   const [siteId] = useSite()
   const wide = useWide()
   const site = useLiveQuery(() => db.locations.get(siteId), [siteId])
+  const tomorrow = useReadiness(siteId)
+  const clinician = user?.role === 'dentist' || user?.role === 'associate'
+  const changes = useChanges({ clinicalOnly: clinician })
   if (!user) return null
   const role = user.role
   if (wide && (role === 'manager' || role === 'owner' || role === 'finance')) return <Desk />
@@ -96,6 +107,8 @@ export function Home() {
     <div className="screen">
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
+      <ReadinessCard view={tomorrow} role={role} />
+      {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
       {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
       {role === 'nurse' ? <Link to="/scan" className="btn xl primary block hero-btn"><Icon name="scan" size={30} /> Scan</Link> : null}
       {role === 'nurse' ? <NurseHome siteId={siteId} /> : null}

@@ -178,6 +178,7 @@ function Matrix({ siteId }: { siteId: string }) {
 const GROUPS: { label: string; statuses: POStatus[] }[] = [
   { label: 'Drafts', statuses: ['draft', 'rejected'] },
   { label: 'Waiting for approval', statuses: ['pending_approval'] },
+  { label: 'Supplier changes to check', statuses: ['changes_proposed'] },
   { label: 'Ready to send', statuses: ['approved', 'sending', 'send_failed'] },
   { label: 'With the supplier', statuses: ['sent', 'acknowledged', 'dispatched'] },
   { label: 'Part received', statuses: ['part_received'] },

@@ -14,6 +14,8 @@ import { Approve, RunningLow, Spend } from './Manager'
 import { InvoicesToPay } from './Invoices'
 import { TodoList } from './Home'
 import { Icon, firstName, type IconName } from './kit'
+import { PilotPanel } from '../components/PilotPanel'
+import { SyncCard } from '../components/SyncCard'
 
 type Tab = { id: string; label: string; icon: IconName; el: () => React.ReactNode }
 
@@ -48,6 +50,8 @@ export function Desk() {
       <section className="desk-body">
         {cur.id === 'sum' ? (
           <div className="desk-summary">
+            <SyncCard />
+            {!finance ? <PilotPanel siteName={site?.name} /> : null}
             <header className="s-hello"><p>{new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}{site ? ` · ${site.name}` : ''}</p><h1>Hello, {firstName(user?.name)}</h1></header>
             <div className="desk-cols">
               <div><h2 className="s-h2">Needs you</h2>{user ? <TodoList role={user.role} siteId={siteId} /> : null}</div>
