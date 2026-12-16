@@ -11,7 +11,7 @@ import { choosePracticeSetup } from '../lib/setup'
 import { sitePositions } from '../lib/stock'
 import { priorLevels, zFor } from '../lib/priors'
 
-const BLX = 'prod-18' // BLX implant 4.0 x 10mm
+const BLX = 'prod-19' // BLX implant 4.5 x 12mm: no usage history, so no forecast either
 let n = 0
 beforeEach(async () => {
   useDatabase(`v4levels-${n++}`)

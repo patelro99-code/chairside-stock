@@ -306,3 +306,12 @@ export function pickChecks(args: {
   }
   return issues
 }
+
+/** Products with stock at these locations now, or any movement there in the last 90 days. */
+export function stockedAt(siteIds: Set<string>, levels: Map<string, number>, movements: Movement[], now = Date.now()): string[] {
+  const out = new Set<string>()
+  for (const [k, q] of levels) { const [loc, pid] = k.split('|'); if (q > 0 && siteIds.has(loc)) out.add(pid) }
+  const since = new Date(now - 90 * 86400000).toISOString()
+  for (const m of movements) if (m.at >= since && siteIds.has(m.locationId)) out.add(m.productId)
+  return [...out]
+}

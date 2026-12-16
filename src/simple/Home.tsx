@@ -14,6 +14,7 @@ import type { Role } from '../lib/types'
 import { ChangesCard, useChanges } from '../components/Changes'
 import { loadClinicExtras } from './data'
 import { StartChoice } from './Start'
+import { LearningTodos, SuggestionCard, useDailyRecompute } from './Suggestions'
 import { getPracticeSetup } from '../lib/setup'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -90,6 +91,7 @@ export function TodoList({ role, siteId }: { role: Role; siteId: string }) {
     role === 'nurse' && t.expiring ? <Todo key="exp" to="/expiry" icon="calendar" title={`${plural(t.expiring, 'batch', 'batches')} running out this week`} sub="Use these first" count={t.expiring} /> : null,
     manager || role === 'finance' ? <Todo key="spend" to="/spend" icon="pound" title="Spend this month" sub={money(t.spendThisMonthPence)} /> : null,
   ].filter(Boolean)
+  if (manager) rows.unshift(<LearningTodos key="learning" siteIds={user?.siteIds ?? []} />)
   if (!rows.length && role !== 'nurse') return <Empty icon="check" title="You're all caught up">Nothing needs you right now. We'll show it here when it does.</Empty>
   return rows.length ? <div className="s-list">{rows}</div> : null
 }
@@ -104,6 +106,8 @@ export function Home() {
   const clinician = user?.role === 'dentist' || user?.role === 'associate'
   const changes = useChanges({ clinicalOnly: clinician })
   const setup = useLiveQuery(() => getPracticeSetup(), [])
+  const boss = user?.role === 'manager' || user?.role === 'owner'
+  useDailyRecompute(boss ? user?.siteIds : undefined)
   if (!user || !setup) return null
   const role = user.role
   if (setup.status === 'not_started' && (role === 'manager' || role === 'owner')) return <StartChoice />
@@ -113,6 +117,7 @@ export function Home() {
       <Greeting name={user.name} site={site?.name} />
       <SiteChip />
       <ReadinessCard view={tomorrow} role={role} />
+      {boss ? <SuggestionCard siteIds={user.siteIds} /> : null}
       {role !== 'nurse' && role !== 'finance' ? <ChangesCard changes={changes} title={clinician ? 'A swap needs you' : 'Changes to check'} /> : null}
       {role === 'dentist' || role === 'associate' ? <Link to="/request" className="btn xl primary block hero-btn"><Icon name="plus" size={30} /> Request item</Link> : null}
       {role === 'nurse' ? <Link to="/scan" className="btn xl primary block hero-btn"><Icon name="scan" size={30} /> Scan</Link> : null}

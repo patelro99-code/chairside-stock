@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../lib/db'
 import { resolveScan } from '../lib/lookup'
 import { saveStocktake, type CountLine } from '../lib/repo'
+import { recomputeSuggestions } from '../lib/learning'
+import { siteOfLocation } from '../lib/levels'
 import { deriveLevels, levelByBatch } from '../lib/stock'
 import { Scanner } from '../components/Scanner'
 import { Counter, locationPath, LocationPicker, PhotoButton, useCan, useToast, VoiceButton } from '../components/ui'
@@ -93,6 +95,8 @@ export function Stocktake() {
   async function save() {
     if (!shelf) return
     await saveStocktake(shelf.id, lines.map(({ productId, batchId, qty }) => ({ productId, batchId, qty })), photo?.id, started ? (Date.now() - started) / 1000 : undefined)
+    // v4: recompute level suggestions for what was just counted (never changes a level without a person, A1)
+    siteOfLocation(shelf.id).then((site) => (site ? recomputeSuggestions(site, { force: true, productIds: lines.map((l) => l.productId) }) : undefined)).catch(() => undefined)
     toast(`Saved ${lines.length} lines in ${elapsed}s. It will sync when online.`)
     setShelf(undefined); setLines([]); setPhoto(undefined); setAi({ state: 'idle' }); setStarted(undefined); setElapsed(0)
   }

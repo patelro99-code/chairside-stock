@@ -7,7 +7,6 @@
 import { db, nowIso, uid } from './db'
 import { audit, getSettings, PermissionError, PRACTICE_ID, requireUser, tx, write } from './repo'
 import { bestAndFastest, compareOffers } from './pricing'
-import { getStrategy, tickedSupplierIds } from './purchasing'
 import { priorLevels } from './priors'
 import { deriveLevels, descendants, levelAt } from './stock'
 import { getPracticeSetup } from './setup'
@@ -16,7 +15,10 @@ import type { LevelSource, LevelSuggestion, Location, Product, StockLevelRule } 
 
 /** Lead time from the offer the practice would actually use (best value, or fastest if that is the practice's strategy). */
 export async function leadTimeFor(productId: string): Promise<number> {
-  const [items, suppliers, ticked, strategy] = await Promise.all([db.supplierItems.toArray(), db.suppliers.toArray(), tickedSupplierIds(), getStrategy()])
+  // Read the practice's ticked suppliers and strategy directly (as purchasing.ts stores them), to keep imports one-way.
+  const [items, suppliers, t, st] = await Promise.all([db.supplierItems.toArray(), db.suppliers.toArray(), db.meta.get('tickedSuppliers'), db.meta.get('strategy')])
+  const ticked = (t?.value as string[] | undefined) ?? suppliers.map((x) => x.id)
+  const strategy = (st?.value as string | undefined) ?? 'best_value'
   const pick = bestAndFastest(compareOffers(productId, 1, items, suppliers, ticked))
   return (strategy === 'fastest' ? pick.fastest : pick.best)?.leadTimeDays ?? 2
 }
