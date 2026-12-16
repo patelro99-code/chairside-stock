@@ -116,6 +116,8 @@ export async function matchImport(importId: string) {
   const [entries, products, manufacturers, items] = await Promise.all([
     db.catalogueEntries.where('importId').equals(importId).toArray(), db.products.toArray(), db.manufacturers.toArray(), db.supplierItems.toArray(),
   ])
+  // File order, not key order: ids are "<import>:<row>", which sort as text (row 100 before row 11).
+  entries.sort((a, b) => a.rowNo - b.rowNo)
   const idx = buildIndex({ products, manufacturers, items })
   const inFile = fileConflicts(entries)
   const results: MatchResult[] = []

@@ -308,12 +308,17 @@ export function matchEntry(e: EntryLike, idx: MatchIndex): MatchResult {
   return { kind: 'new', reasons: reasons.length ? reasons : ['No match: new to this practice'], parsed }
 }
 
-/** Duplicate rows inside one file: the same GTIN twice, or one REF with two GTINs at the same level. */
+/** Duplicate rows inside one file: a repeated row, the same GTIN on two codes, or one REF with two GTINs at the same level. */
 export function fileConflicts(entries: Pick<CatalogueEntry, 'id' | 'gtin14' | 'refNorm' | 'gtinLevel' | 'sku' | 'manufacturer'>[]): Map<string, string> {
   const out = new Map<string, string>()
   const byGtin = new Map<string, string>()
   const refLevel = new Map<string, { gtin: string; id: string }>()
+  const seen = new Set<string>()
   for (const e of entries) {
+    // the same supplier code and GTIN twice: a repeated row (found by the 5,000-line dry run)
+    const rowKey = `${e.sku ?? ''}|${e.gtin14 ?? ''}|${e.refNorm ?? ''}`
+    if (e.sku && seen.has(rowKey)) { out.set(e.id, `Supplier code ${e.sku} appears twice in this file`); continue }
+    if (e.sku) seen.add(rowKey)
     if (e.gtin14) {
       const prev = byGtin.get(e.gtin14)
       if (prev && prev !== e.sku) out.set(e.id, `GTIN ${e.gtin14} is on two codes in this file (${prev} and ${e.sku})`)

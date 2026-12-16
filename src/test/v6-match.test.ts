@@ -82,6 +82,8 @@ describe('matching order', () => {
   it('duplicates inside one file are found', () => {
     const c = fileConflicts([{ id: '1', gtin14: each, sku: 'X' }, { id: '2', gtin14: each, sku: 'Y' }, { id: '3', refNorm: 'R', gtin14: box, gtinLevel: 'pack', sku: 'Z', manufacturer: 'M' }, { id: '4', refNorm: 'R', gtin14: kase, gtinLevel: 'pack', sku: 'W', manufacturer: 'M' }])
     expect([...c.keys()]).toEqual(['2', '4'])
+    const rep = fileConflicts([{ id: '1', gtin14: each, sku: 'X' }, { id: '2', gtin14: each, sku: 'X' }])
+    expect(rep.get('2')).toBe('Supplier code X appears twice in this file')
   })
 })
 
