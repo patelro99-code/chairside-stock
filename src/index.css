@@ -479,3 +479,4 @@ html.glove .bottomnav a { font-size: 0.8rem; }
 .sup-item .lead { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .price-changes table td.up { color: var(--bad); }
 .s-card textarea { width: 100%; font-family: ui-monospace, monospace; font-size: 0.9rem; }
+.big-number { font-size: 2rem; font-weight: 800; margin: 6px 0 10px; color: var(--ink); }

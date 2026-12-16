@@ -30,6 +30,7 @@ import { Approve, RunningLow, Spend } from './simple/Manager'
 import { InvoicesToPay } from './simple/Invoices'
 import { Desk } from './simple/Desk'
 import { TomorrowPage } from './simple/Tomorrow'
+import { OwnerReports } from './simple/Owner'
 import { SupplierApp } from './supplier/SupplierApp'
 import { Welcome, setWelcomed, welcomed } from './simple/Welcome'
 import { Icon, Title, Todo, type IconName } from './simple/kit'
@@ -95,6 +96,7 @@ const MORE: MoreItem[] = [
   { to: '/orders', icon: 'cart', title: 'All orders and prices', sub: 'Every order and supplier', roles: BOSS },
   { to: '/spend', icon: 'pound', title: 'Spend', sub: 'This month at a glance', roles: ['finance'] },
   { to: '/finance', icon: 'bill', title: 'Invoices and payments', sub: 'Add an invoice, full ledger', roles: [...BOSS, 'finance'] },
+  { to: '/owner', icon: 'pound', title: 'Owner reports', sub: 'Stock value, waste, cost per clinician', roles: BOSS },
   { to: '/catalogue', icon: 'list', title: 'Items and prices', sub: 'What you stock and who sells it', roles: BOSS },
   { to: '/locations', icon: 'label', title: 'Rooms and shelf labels', sub: 'Print QR labels', roles: BOSS },
   { to: '/audit', icon: 'shield', title: 'History', sub: 'Every action, tamper-proof', roles: [...BOSS, 'finance'] },
@@ -177,6 +179,7 @@ function ClinicShell() {
           <Route path="/" element={<Home />} />
           <Route path="/scan" element={<ScanPage />} />
           <Route path="/tomorrow" element={<TomorrowPage />} />
+          <Route path="/owner" element={<OwnerReports />} />
           <Route path="/request" element={<RequestPage />} />
           <Route path="/my-requests" element={<MyRequests />} />
           <Route path="/requests" element={<RequestsQueue />} />
