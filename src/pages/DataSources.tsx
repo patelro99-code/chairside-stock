@@ -9,7 +9,6 @@ import { approveDataSource, createDataSource } from '../lib/catalogueRepo'
 import { useCan, useToast } from '../components/ui'
 import { Title } from '../simple/kit'
 import { ActionBar, BottomSheet, Card } from '../ui/kit'
-import { SOURCE_STATUS_WORD } from './ImportWizard'
 import { cue } from '../lib/feedback'
 import type { DataSource } from '../lib/types'
 
@@ -52,7 +51,7 @@ export function DataSourcesPage() {
             <div className="s-list">
               {list.map((s) => (
                 <Card key={s.id} tone={s.status === 'approved' ? 'go' : s.status === 'withdrawn' || s.status === 'expired' ? undefined : 'wait'} title={s.name}
-                  sub={[SOURCE_STATUS_WORD[s.status], s.permission || 'No permission recorded', s.permittedUses.length ? `Uses: ${s.permittedUses.join(', ')}` : undefined, s.attribution, s.expiresAt ? `Ends ${s.expiresAt.slice(0, 10)}` : undefined].filter(Boolean).join(' · ')}
+                  sub={[s.permission || 'No permission recorded', s.permittedUses.length ? `Uses: ${s.permittedUses.join(', ')}` : undefined, s.attribution, s.expiresAt ? `Ends ${s.expiresAt.slice(0, 10)}` : undefined].filter(Boolean).join(' · ')}
                   right={canApprove && s.status === 'waiting_approval' ? <button type="button" className="small" onClick={() => approve(s.id)}>Approve</button> : undefined}>
                   {s.notes ? <p className="s-note left">{s.notes}</p> : null}
                 </Card>

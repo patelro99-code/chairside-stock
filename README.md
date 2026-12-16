@@ -55,12 +55,26 @@ Real UK suppliers appear in the directory only, with their portal switched off a
 | inst-robin | Robin Vale |
 | inst-casey | Casey Moor |
 
+## v6 demo flows: the branded catalogue
+
+Every brand, REF, GTIN and price in the demo is invented or marked Demo. Real supplier sources are listed but wait for Rohit.
+
+1. **Dentist picks a brand.** Sign in as Dr Shah, Request, search "venus diamond" (or "vicryl 4-0"), tap it. "Which one?" shows each brand with its price per compule (or suture), marked Demo, the usual one first, and "Any equivalent is fine".
+2. **Nurse fills an any-equivalent request.** Sign in as Amy, Requests, open the Venus Diamond A2 request, "I'm on it", then the cupboard step: Venus Diamond is not on this site, so the A2 composites Dr Shah allows are listed with where they are.
+3. **End check shows the swap.** As Amy, Today, Done on a composite filling: "Kit used ... instead of Venus Diamond A2".
+4. **Product page.** More, Catalogue, tap a product: attributes, REF and GTINs by pack level, offers per unit with Demo, equivalents, kits that use it.
+5. **Import a price file.** As Priya, Catalogue, "Import a price file", Northfield Dental Supply (demo), its price file, then a CSV (try the dry-run file). Columns are guessed, then a preview, then the match report. Possible matches and conflicts go to "Changes to check", one decision at a time.
+6. **Data sources.** As Owner, More, Data sources: the 13 real suppliers plus AccessGUDID, EUDAMED and GS1 UK are "Waiting for Rohit" with no Approve button.
+7. **Usual products.** As Dr Shah, More, My usual products.
+
+See `docs/v6-branded-catalogue.md` and `docs/catalogue-sources.md`.
+
 ## Tests
 
 ```bash
-npm test                                   # all 315 tests (Vitest)
+npm test                                   # all 471 tests (Vitest)
 npx vitest run src/test/order-loop.test.ts # one file
-npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0006 in-process)
+npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0007 in-process)
 npm run build                              # type check (tsc -b) and production build
 npm run lint                               # oxlint
 ```
@@ -72,6 +86,8 @@ npx vite --port 5199 &
 node scripts/v3-click-through.cjs /tmp/shots     # v3 screens
 node scripts/v4-click-through.cjs /tmp/v4-shots  # v4: start choice, install, levels, identify by photo
 node scripts/v5-click-through.cjs after /tmp/v5/after  # v5: chairside screens, plus taps and seconds (timings.json)
+DRY_RUN_OUT=/tmp/dryrun npx vitest run src/test/v6-dry-run.test.ts   # v6: 5,000-line synthetic file + report
+node scripts/v6-click-through.cjs /tmp/v6 /tmp/dryrun/synthetic-distributor-5000.csv  # v6: catalogue screens
 ```
 
 Photo-check evaluation (synthetic photos; see `docs/v4-eval/`):

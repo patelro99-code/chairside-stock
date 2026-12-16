@@ -19,7 +19,7 @@ export function UnitPrice({ pence, unit, provenance, testId }: { pence: number; 
   return (
     <span className="unit-price" data-testid={testId}>
       <b>{perUnitText(pence, unit, false)}</b>{provenance.demo ? <> <DemoTag /></> : null}
-      <small className={provenance.stale ? 'stale' : undefined}>{provenance.stale ? provenance.text : provenance.demo ? `Demo price · ${provenance.date.slice(0, 10)}` : provenance.text}</small>
+      <small className={provenance.stale ? 'stale' : undefined}>{provenance.text}</small>
     </span>
   )
 }
@@ -57,7 +57,7 @@ export function Pic({ product, picture, size = 64, discipline, showCredit }: { p
   return (
     <span className="pic-wrap" data-origin={picture.origin}>
       <ProductPic name={product.name} image={src} discipline={discipline} size={size} />
-      {picture.label && size >= 96 ? <span className="pic-label">{picture.label}</span> : null}
+      {picture.label && size >= 96 && picture.origin !== 'generated' ? <span className="pic-label">{picture.label}</span> : null}
       {showCredit && picture.credit ? <small className="pic-credit">{picture.credit}</small> : null}
     </span>
   )
