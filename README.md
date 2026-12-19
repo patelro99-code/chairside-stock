@@ -4,6 +4,8 @@ Stock-taking and ordering for UK dental practices, built for phones at the chair
 
 Stack: Vite, React 19, TypeScript, Dexie, plain CSS tokens, Supabase SQL migrations (not applied anywhere yet), Vitest. One self-hosted OFL font (Manrope, `public/fonts`).
 
+**v8, the supplier order portal:** supplier staff work an order like a delivery-app tablet. The order desk accepts or proposes changes, the warehouse dispatches and posts live tracking (and never sees prices), billing invoices and sees payment status. Plus: move stock that will expire to a site that will use it, recall reach for a lot, and "Sign out and clear this device". See `docs/v8-supplier-order-portal.md`, and `docs/v8-reassessment.md` for what to keep, change, cut and defer.
+
 **v5, the chairside flow:** nurses tap **Done** when a patient leaves and the treatment's kit comes off stock; one question ("Anything extra or not used?") catches the differences. Top-up shelves (gloves, bibs) get a weekly 30-second check instead of per-patient logging, and traceable items (implants, bone, medicines) are always scanned. See `docs/v5-chairside-flow.md`.
 
 ## Setup
@@ -14,6 +16,23 @@ Needs Node 20 or later.
 npm install
 npm run dev        # http://localhost:5173
 ```
+
+### What is and is not live
+
+| Part | State |
+|---|---|
+| The app | Demo mode. Data is seeded on the device. Runs fully offline. |
+| Supabase | Nine SQL migrations in `supabase/migrations/`, tested in-process. **Applied to no project.** The app only talks to Supabase if `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` are set at build time; leave them unset for the demo. |
+| Sign-in | A demo person switcher. No real accounts. |
+| Email, PDF, payments | Mocks on the device. Nothing is sent or charged. |
+| Photo checks and shelf counting | Off. `api/count.ts` returns 501. `api/vision.ts` needs `VISION_PROVIDER` and `VISION_API_KEY` on the server. |
+| Supplier sites | Never read. Product pages only link out in a new tab. |
+
+### Deploying the demo
+
+The demo is a static PWA plus two serverless routes under `api/`. On Vercel: framework preset Vite, build command `npm run build`, output `dist`, no environment variables. The existing project is `chairside-stock` (behind Vercel sign-in). The build fails on purpose if a provider key name appears in the browser bundle.
+
+Going from the demo to a real practice is a separate piece of work with decisions and costs: follow `docs/cutover-checklist.md` in order, and read `docs/dpia-supplier-accounts.md` before any real supplier account exists.
 
 The app opens on the welcome screens for the chosen person. Pick who you are with the person switcher ("Signed in as"). To reset the demo data, clear the site's storage in the browser.
 
@@ -72,9 +91,9 @@ See `docs/v6-branded-catalogue.md` and `docs/catalogue-sources.md`.
 ## Tests
 
 ```bash
-npm test                                   # all 471 tests (Vitest)
+npm test                                   # all 521 tests (Vitest)
 npx vitest run src/test/order-loop.test.ts # one file
-npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0007 in-process)
+npx vitest run src/test/db                 # database isolation tests (PGlite, runs migrations 0001-0009 in-process)
 npm run build                              # type check (tsc -b) and production build
 npm run lint                               # oxlint
 ```
@@ -88,6 +107,7 @@ node scripts/v4-click-through.cjs /tmp/v4-shots  # v4: start choice, install, le
 node scripts/v5-click-through.cjs after /tmp/v5/after  # v5: chairside screens, plus taps and seconds (timings.json)
 DRY_RUN_OUT=/tmp/dryrun npx vitest run src/test/v6-dry-run.test.ts   # v6: 5,000-line synthetic file + report
 node scripts/v6-click-through.cjs /tmp/v6 /tmp/dryrun/synthetic-distributor-5000.csv  # v6: catalogue screens
+node scripts/v8-click-through.cjs /tmp/v8        # v8: supplier portal by role, tracking, expiry moves
 ```
 
 Photo-check evaluation (synthetic photos; see `docs/v4-eval/`):
@@ -104,7 +124,9 @@ node scripts/vision-eval/tray.mjs                       # v5 tray check: booking
 - `src/install/`: the install-day screens (capture, review, report). They read through `src/lib/installPortal.ts` only (a test enforces no `lib/db` import).
 - `src/lib/vision*.ts`, `imagePrep.ts`, `references.ts`, `identify.ts`, `capture.ts`: the photo-check layer. `api/vision.ts` is the only place a provider key is used.
 - `src/lib/forecast.ts`, `learning.ts`, `levels.ts`, `priors.ts`: forecasting and level suggestions (pure functions where possible).
-- `src/supplier/`: the supplier portal. It may only use `src/lib/supplierPortal.ts` (a test enforces this).
+- `src/supplier/`: the supplier portal. It may only use `src/lib/supplierPortal.ts` (a test enforces this). Roles are in `src/lib/permissions.ts`, tracking rules in `src/lib/shipments.ts`; both are mirrored in `supabase/migrations/0009_supplier_portal.sql` and compared by tests.
+- `src/lib/reallocate.ts`, `recallReach.ts`, `device.ts`: v8 expiry moves between sites, recall reach, and clearing a shared device.
+- `docs/cutover-checklist.md`, `docs/dpia-supplier-accounts.md`: what must happen, in order, before real data or a real supplier.
 - `supabase/migrations/`: SQL schema, RLS and supplier functions. Not applied to any project. See `docs/v3-supplier-network.md` for a known issue in 0003.
 - `docs/v3-supplier-network.md`: what v3 changed, the design decisions, and what still needs a go-ahead.
 - `src/lib/backflush.ts`, `topup.ts`, `kits.ts`, `tray.ts`, `trayCheck.ts`, `kitLearning.ts`, `feeds.ts`: the v5 chairside flow (pure functions where possible). `src/ui/kit.tsx`: the v5 design components.
