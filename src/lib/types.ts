@@ -672,7 +672,7 @@ export interface Photo {
 // ---------- supplier network (v3) ----------
 
 /** Supplier portal roles. Deliberately not part of Role: suppliers are not practice staff. */
-export type SupplierRole = 'supplier_rep' | 'supplier_admin'
+export type SupplierRole = 'supplier_rep' | 'supplier_admin' | 'order_desk' | 'dispatch' | 'billing'
 
 export interface SupplierUser {
   id: string
@@ -754,6 +754,27 @@ export interface AdvanceShipNotice {
   status: 'in_transit' | 'received'
   sentAt: string
   sentBy: string
+  /** v8: the client's request id for this dispatch, so a double tap or a retried request makes one shipment, not two. */
+  requestId?: string
+}
+
+/** v8: what happened to a shipment after it left, like a delivery app's tracker. Appended, never edited. */
+export type ShipmentEventKind = 'dispatched' | 'in_transit' | 'out_for_delivery' | 'delivered' | 'delayed' | 'failed_attempt'
+
+export interface ShipmentEvent {
+  id: string
+  asnId: string
+  poId: string
+  supplierOrgId: string
+  kind: ShipmentEventKind
+  at: string
+  /** A new expected date (delayed, failed attempt, or a firmer ETA). */
+  eta?: string
+  /** Shown to the practice. Required when delayed or a delivery failed. */
+  note?: string
+  by: string
+  /** Client request id: the same id twice records one event. */
+  requestId: string
 }
 
 export interface PriceProposalRow {
@@ -794,7 +815,7 @@ export interface StocktakeSession {
 export interface AppNotification {
   id: string
   audience: string
-  kind: 'recount' | 'kit_drift' | 'unusual_drop' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
+  kind: 'recount' | 'kit_drift' | 'unusual_drop' | 'shipment_update' | 'level_suggestion' | 'new_order' | 'order_accepted' | 'change_waiting' | 'change_decided' | 'dispatched' | 'delivered' | 'invoice_in' | 'credit_in' | 'return_requested' | 'return_decided' | 'price_list' | 'shortfall'
   text: string
   poId?: string
   at: string

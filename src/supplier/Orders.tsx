@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  acknowledgeOrder, dispatchWithAsn, invoiceDraft, proposeChanges, submitInvoice,
+  acknowledgeOrder, dispatchWithAsn, invoiceDraft, postShipmentEvent, proposeChanges, submitInvoice,
   type ProposedChange, type SupplierOrderView,
 } from '../lib/supplierPortal'
 import { parseBarcode, toGtin14 } from '../lib/gs1'
@@ -16,7 +16,7 @@ import { Empty, Icon, Problem, Title } from '../simple/kit'
 import { CARRIERS, gbp, isoDay, niceDay, shortItem, useCatalogue, useOrders } from './shared'
 
 const ACTION_LABEL: Record<SupplierOrderView['nextAction'], string> = {
-  accept: 'Accept', dispatch: 'Dispatch', invoice: 'Send invoice', waiting: 'Waiting for the practice', done: 'Done', closed: 'Closed',
+  accept: 'Accept', dispatch: 'Dispatch', invoice: 'Send invoice', waiting: 'Waiting for the practice', done: 'Done', closed: 'Closed', colleague: 'Open',
 }
 
 export function SupplierOrders() {
@@ -36,9 +36,10 @@ export function SupplierOrders() {
               <b>{o.ref} · {o.deliverySite}</b>
               {o.urgent ? <span className="tag urgent"><Icon name="bolt" size={16} /> Urgent{o.neededBy ? `, needed ${niceDay(o.neededBy)}` : ''}</span> : null}
             </div>
-            <p className="muted">{o.lines.length} line{o.lines.length > 1 ? 's' : ''} · {gbp(o.totalPence)} · {o.statusText}</p>
+            <p className="muted">{o.lines.length} line{o.lines.length > 1 ? 's' : ''}{o.pricesHidden ? '' : ` · ${gbp(o.totalPence)}`} · {o.statusText}</p>
             {o.nextAction === 'waiting'
               ? <p className="sup-waiting"><Icon name="clock" size={20} /> Waiting for the practice to answer your changes</p>
+              : o.nextAction === 'colleague' ? <p className="sup-waiting" data-testid="colleague-step"><Icon name="clock" size={20} /> {o.colleagueText}</p>
               : <button className="xl primary block" onClick={() => nav(`/supplier/orders/${o.id}`)}>{ACTION_LABEL[o.nextAction]}</button>}
             <Link className="link-btn" to={`/supplier/orders/${o.id}`}>Open the order</Link>
           </div>
@@ -50,7 +51,7 @@ export function SupplierOrders() {
           <div className="s-list">{done.map((o) => (
             <Link key={o.id} to={`/supplier/orders/${o.id}`} className="todo">
               <span className="todo-ico"><Icon name="check" /></span>
-              <span className="todo-text"><b>{o.ref} · {o.deliverySite}</b><small>{o.statusText} · {gbp(o.totalPence)}</small></span>
+              <span className="todo-text"><b>{o.ref} · {o.deliverySite}</b><small>{o.statusText}{o.pricesHidden ? '' : ` · ${gbp(o.totalPence)}`}</small></span>
               <Icon name="chevron" size={22} className="todo-chev" />
             </Link>
           ))}</div>
@@ -75,10 +76,10 @@ export function SupplierOrder() {
         {o.lines.map((l) => (
           <div key={l.index} className="sup-line">
             <span><b>{l.packs} × {shortItem(l.name)}</b><small>{l.sku}{l.packQty > 1 ? ` · pack of ${l.packQty}` : ''}{l.batchTracked ? ' · lot and expiry needed' : ''}{l.backorderedUntil ? ` · back-ordered to ${niceDay(l.backorderedUntil)}` : ''}</small></span>
-            <span className="num">{gbp(l.packs * l.unitPricePence)}</span>
+            {o.pricesHidden ? null : <span className="num">{gbp(l.packs * l.unitPricePence)}</span>}
           </div>
         ))}
-        <div className="sup-line total"><span>Total inc VAT and delivery</span><b>{gbp(o.totalPence)}</b></div>
+        {o.pricesHidden ? null : <div className="sup-line total"><span>Total inc VAT and delivery</span><b>{gbp(o.totalPence)}</b></div>}
         <p className="muted small-text">Deliver to: {o.deliveryAddress}</p>
       </div>
 
@@ -86,8 +87,9 @@ export function SupplierOrder() {
         : o.nextAction === 'accept' ? <AcceptForm o={o} />
           : o.nextAction === 'dispatch' ? <DispatchForm o={o} />
             : o.nextAction === 'invoice' ? <InvoiceForm o={o} />
-              : o.nextAction === 'waiting' ? <p className="sup-waiting"><Icon name="clock" size={20} /> Waiting for the practice to answer your changes. You can dispatch once they have.</p> : null}
-      {!changing && ['sent', 'acknowledged'].includes(o.status) ? <button className="link-btn" onClick={() => setChanging(true)}>Can't supply something?</button> : null}
+              : o.nextAction === 'waiting' ? <p className="sup-waiting"><Icon name="clock" size={20} /> Waiting for the practice to answer your changes. You can dispatch once they have.</p>
+                : o.nextAction === 'colleague' ? <p className="sup-waiting"><Icon name="clock" size={20} /> {o.colleagueText}</p> : null}
+      {!changing && o.may.change && ['sent', 'acknowledged'].includes(o.status) ? <button className="link-btn" onClick={() => setChanging(true)}>Can't supply something?</button> : null}
 
       {o.amendments.length ? (
         <div className="s-card">
@@ -100,14 +102,55 @@ export function SupplierOrder() {
       {o.shipments.length ? (
         <div className="s-card">
           <b>Shipments</b>
-          {o.shipments.map((s) => <p key={s.id} className="small-text">{s.units} items · {s.carrier ?? 'courier'} {s.trackingRef ?? ''} · due {niceDay(s.expectedDate)} · {s.status === 'received' ? 'booked in by the practice' : 'on its way'}</p>)}
+          {o.shipments.map((s) => <ShipmentCard key={s.id} s={s} />)}
         </div>
       ) : null}
-      {o.invoices.length ? <div className="s-card"><b>Invoices</b>{o.invoices.map((i) => <p key={i.number} className="small-text">{i.number} · {gbp(i.totalPence)} · {i.status}</p>)}</div> : null}
+      {o.invoices.length ? <div className="s-card"><b>Invoices</b>{o.invoices.map((i) => <p key={i.number} className="small-text" data-testid="invoice-payment">{i.number} · {gbp(i.totalPence)} · <b>{i.paymentText}</b></p>)}</div> : null}
       <details className="s-card">
         <summary><b>Timeline</b></summary>
         <ul className="small-text">{o.timeline.map((t, i) => <li key={i}>{new Date(t.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {t.text}</li>)}</ul>
       </details>
+    </div>
+  )
+}
+
+const newRequestId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
+const EVENT_LABEL = { in_transit: 'In transit', out_for_delivery: 'Out for delivery', delivered: 'Delivered', delayed: 'Delayed', failed_attempt: "Couldn't deliver" } as const
+
+/** One shipment: where it is, and one big button per update that can still be posted. Problems ask for a reason. */
+function ShipmentCard({ s }: { s: SupplierOrderView['shipments'][number] }) {
+  const [problem, setProblem] = useState<'delayed' | 'failed_attempt'>()
+  const [eta, setEta] = useState(isoDay(1))
+  const [note, setNote] = useState('')
+  const [requestId, setRequestId] = useState(newRequestId)
+  const { busy, act } = useAct()
+  const post = async (kind: keyof typeof EVENT_LABEL, extra: { eta?: string; note?: string } = {}) => {
+    if (await act(() => postShipmentEvent(s.id, { kind, requestId, ...extra }), 'The practice has been told')) { setProblem(undefined); setNote(''); setRequestId(newRequestId()) }
+  }
+  const forward = s.nextEvents.filter((k) => k !== 'delayed' && k !== 'failed_attempt')
+  return (
+    <div className="shipment" data-testid="shipment-card">
+      <p className="small-text"><b>{s.stageText}</b> · {s.units} items · {s.carrier ?? 'courier'} {s.trackingRef ?? ''} · due {niceDay(s.expectedDate)}</p>
+      {s.events.length > 1 ? <ul className="small-text muted">{s.events.slice(1).map((e, i) => <li key={i}>{new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {e.text}</li>)}</ul> : null}
+      {s.nextEvents.length && !problem ? (
+        <>
+          {forward[0] ? <button className="xl primary block" disabled={busy} onClick={() => post(forward[0])}>{EVENT_LABEL[forward[0]]}</button> : null}
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+            {forward.slice(1).map((k) => <button key={k} disabled={busy} onClick={() => post(k)}>{EVENT_LABEL[k]}</button>)}
+            <button disabled={busy} onClick={() => setProblem('delayed')}>Delayed</button>
+            <button disabled={busy} onClick={() => setProblem('failed_attempt')}>Couldn't deliver</button>
+          </div>
+        </>
+      ) : null}
+      {problem ? (
+        <div className="form-grid">
+          <label>{problem === 'delayed' ? 'New delivery date' : 'Next attempt (if known)'}<input type="date" min={isoDay(0)} value={eta} onChange={(e) => setEta(e.target.value)} /></label>
+          <label>Reason for the practice<input value={note} onChange={(e) => setNote(e.target.value)} placeholder={problem === 'delayed' ? 'e.g. missed the courier collection' : 'e.g. practice closed at 5:40pm'} /></label>
+          <button className="xl primary block" disabled={busy || !note.trim() || (problem === 'delayed' && !eta)} onClick={() => post(problem, { eta: eta || undefined, note })}>Tell the practice</button>
+          <button className="link-btn" onClick={() => setProblem(undefined)}>Never mind</button>
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -145,6 +188,7 @@ function DispatchForm({ o }: { o: SupplierOrderView }) {
   const [expectedDate, setDate] = useState(o.expectedBy ?? isoDay(1))
   const [lines, setLines] = useState<DLine[]>(() => outstanding.map((l) => ({ supplierItemId: l.supplierItemId, units: l.units - l.receivedUnits - l.inTransitUnits, lot: '', expiry: '' })))
   const [scan, setScan] = useState(false)
+  const [requestId] = useState(newRequestId)
   const { busy, act } = useAct()
   const set = (i: number, patch: Partial<DLine>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
@@ -184,7 +228,7 @@ function DispatchForm({ o }: { o: SupplierOrderView }) {
         </div>
       ))}
       <button className="xl primary block" disabled={busy} onClick={() => act(() => dispatchWithAsn(o.id, {
-        carrier, trackingRef: trackingRef || undefined, trackingUrl: trackingUrl || undefined, expectedDate,
+        carrier, trackingRef: trackingRef || undefined, trackingUrl: trackingUrl || undefined, expectedDate, requestId,
         lines: lines.map((l) => ({ supplierItemId: l.supplierItemId, units: l.units, lot: l.lot || undefined, expiry: l.expiry || undefined, gtin: undefined })),
       }, o.version), 'Dispatched. The practice can see it is on its way.')}>Dispatch</button>
     </div>

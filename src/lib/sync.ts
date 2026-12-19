@@ -20,6 +20,8 @@ export const SYNCED_TABLES = [
   // never pass through the outbox. They are a reference store that is rebuilt from the uploaded file (see the write-up).
   'generic_items', 'attribute_schemas', 'manufacturers', 'data_sources', 'catalogue_imports', 'match_suggestions',
   'image_assets', 'image_licences', 'clinician_preferences', 'product_aliases', 'mapping_templates',
+  // v8: shipment tracking events (practice members read them; suppliers write them through supplier_post_shipment_event).
+  'shipment_events',
 ] as const
 
 const LOCAL: Record<string, keyof typeof db & string> = {
@@ -32,7 +34,7 @@ const LOCAL: Record<string, keyof typeof db & string> = {
   appointments: 'appointments', kit_templates: 'kitTemplates', appointment_logs: 'appointmentLogs', shelf_checks: 'shelfChecks', kit_suggestions: 'kitSuggestions',
   generic_items: 'genericItems', attribute_schemas: 'attributeSchemas', manufacturers: 'manufacturers', data_sources: 'dataSources', catalogue_imports: 'catalogueImports',
   match_suggestions: 'matchSuggestions', image_assets: 'imageAssets', image_licences: 'imageLicences', clinician_preferences: 'clinicianPreferences',
-  product_aliases: 'productAliases', mapping_templates: 'mappingTemplates',
+  product_aliases: 'productAliases', mapping_templates: 'mappingTemplates', shipment_events: 'shipmentEvents',
 }
 
 /** Tables whose rows carry a version and can clash when two phones edit the same row offline. */

@@ -41,6 +41,7 @@ export function PODetail() {
   const data = useLiveQuery(async () => {
     const po = await db.pos.get(id)
     if (!po) return undefined
+    const shipmentEvents = await db.shipmentEvents.where('poId').equals(id).toArray()
     const [supplier, products, items, users, emails, invoices, receipts, asns, returns, credits, supplierUsers, account] = await Promise.all([
       db.suppliers.get(po.supplierId), db.products.toArray(), db.supplierItems.toArray(), db.users.toArray(),
       db.emails.where('poId').equals(id).toArray(), db.invoices.where('poId').equals(id).toArray(), db.receipts.where('poId').equals(id).toArray(),
@@ -51,14 +52,14 @@ export function PODetail() {
     return {
       po, supplier: supplier!, products: new Map(products.map((p) => [p.id, p])), items: new Map(items.map((i) => [i.id, i])),
       users: new Map(users.map((u) => [u.id, u])), emails: emails.sort((a, b) => b.at.localeCompare(a.at)), invoices, receipts,
-      asns, returns, credits, names, portal: account?.portal === 'active',
+      asns, shipmentEvents, returns, credits, names, portal: account?.portal === 'active',
     }
   }, [id])
   if (!data) return <p className="muted">Loading…</p>
   const { po, supplier, products, items } = data
   const who = (uid?: string) => (uid === 'system' ? 'Auto-approval' : uid ? data.names.get(uid) ?? uid : '')
   const itemName = (sid?: string) => { const it = sid ? items.get(sid) : undefined; return (it && products.get(it.productId)?.name) ?? 'an item' }
-  const timeline = orderTimeline({ po, asns: data.asns, receipts: data.receipts, returns: data.returns, invoices: data.invoices, credits: data.credits, who, itemName })
+  const timeline = orderTimeline({ po, asns: data.asns, shipmentEvents: data.shipmentEvents, receipts: data.receipts, returns: data.returns, invoices: data.invoices, credits: data.credits, who, itemName })
   const can = (to: Parameters<typeof canTransition<typeof po.status>>[2]) => canTransition(PO_FLOW, po.status, to)
 
   async function act(fn: () => Promise<unknown>, msg: string) {

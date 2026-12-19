@@ -9,6 +9,7 @@ import { seedDemo } from '../lib/seed'
 import { lastSynced, pendingCount, syncNow } from '../lib/sync'
 import { SyncCard } from '../components/SyncCard'
 import { supabase } from '../lib/supabase'
+import { signOutAndWipe, UnsentWorkError } from '../lib/device'
 import { ROLE_LABEL } from '../lib/permissions'
 import { useCan, useToast, useUser } from '../components/ui'
 import { SetupSettings } from '../simple/SetupSettings'
@@ -101,6 +102,7 @@ export function Settings() {
   const pending = useLiveQuery(() => pendingCount(), [])
   const synced = useLiveQuery(() => lastSynced(), [])
   const [busy, setBusy] = useState(false)
+  const canDiscard = useCan('discard_sync')
   return (
     <div>
       <h1>Settings</h1>
@@ -114,6 +116,23 @@ export function Settings() {
           <button className="small" disabled={busy || !supabase} onClick={async () => { setBusy(true); try { const r = await syncNow(supabase); toast(`Pushed ${r.pushed}, pulled ${r.pulled}`) } catch (e) { toast((e as Error).message) } finally { setBusy(false) } }}>Sync now</button>
           <button className="small danger" onClick={async () => { if (confirm('Reset all demo data on this device?')) { await seedDemo(true); toast('Demo data reset') } }}>Reset demo data</button>
         </div>
+      </div>
+      <div className="card stack" data-testid="sign-out-card">
+        <b>Shared device</b>
+        <p className="muted">Signing out clears everything this app stored on this device: stock, prices, orders and implant records. Use it before handing a tablet on.{supabase ? '' : ' In demo mode the demo data comes back when the app reopens.'}</p>
+        <button className="small danger" disabled={busy} onClick={async () => {
+          if (!confirm('Sign out and clear this device?')) return
+          setBusy(true)
+          try {
+            try { await signOutAndWipe({ cloud: !!supabase }) }
+            catch (e) {
+              if (!(e instanceof UnsentWorkError) || !canDiscard || !confirm(`${e.message}\n\nClear the device anyway and lose them?`)) throw e
+              await signOutAndWipe({ cloud: true, discardUnsent: true })
+            }
+            await supabase?.auth.signOut()
+            location.reload()
+          } catch (e) { toast((e as Error).message); setBusy(false) }
+        }}>Sign out and clear this device</button>
       </div>
       <WorkflowSettings />
       <SetupSettings />

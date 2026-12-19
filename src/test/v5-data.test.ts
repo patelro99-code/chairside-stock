@@ -109,7 +109,7 @@ describe('appointment flow', () => {
 
 describe('seed 8 and Dexie 7', () => {
   it('seed 8 adds data with new ids only: a1 to a7 are as they were, and each surgery has a top-up shelf', async () => {
-    expect(SEED_VERSION).toBe(9) // v6: seed 9 (forced by the v6 command; see docs/v6-branded-catalogue.md)
+    expect(SEED_VERSION).toBe(10) // v8: seed 10 (scoped supplier staff; see docs/v8-supplier-order-portal.md)
     const old = await db.appointments.where('id').anyOf(['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']).toArray()
     expect(old).toHaveLength(7)
     for (const a of old) expect(Object.keys(a).sort()).toEqual(a.clinicianId ? ['clinicianId', 'date', 'id', 'siteId', 'treatment'] : ['date', 'id', 'siteId', 'treatment'])
@@ -142,7 +142,7 @@ describe('seed 8 and Dexie 7', () => {
     v6.close()
     const up = new ChairsideDB(name)
     await up.open()
-    expect(up.verno).toBe(8) // v6: Dexie 8 (forced; see docs/v6-branded-catalogue.md)
+    expect(up.verno).toBe(9) // v8: Dexie 9 (forced; see docs/v8-supplier-order-portal.md)
     expect(await up.appointments.get('old-1')).toMatchObject({ treatment: 'Implant placement' })
     expect(apptStatus((await up.appointments.get('old-1'))!)).toBe('booked')
     expect(await up.movements.get('mv-old')).toMatchObject({ qty: 3 })
