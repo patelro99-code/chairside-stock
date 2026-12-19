@@ -137,6 +137,8 @@ export const TABLE_NAMES = {
   genericItems: 'generic_items', attributeSchemas: 'attribute_schemas', manufacturers: 'manufacturers', dataSources: 'data_sources',
   catalogueImports: 'catalogue_imports', catalogueEntries: 'catalogue_entries', matchSuggestions: 'match_suggestions', imageAssets: 'image_assets', imageLicences: 'image_licences',
   clinicianPreferences: 'clinician_preferences', productAliases: 'product_aliases', mappingTemplates: 'mapping_templates',
+  // v8: the supplier order portal.
+  shipmentEvents: 'shipment_events',
 } as const
 
 /** Local write plus an outbox row for sync. Call inside `tx`. */

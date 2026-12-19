@@ -34,7 +34,7 @@ describe('Dexie 8', () => {
     v7.close()
     const up = new ChairsideDB(name)
     await up.open()
-    expect(up.verno).toBe(8)
+    expect(up.verno).toBe(9) // v8: Dexie 9
     expect(await up.products.get('p-old')).toEqual(old)
     expect(await up.products.where('gtin').equals('05099000000017').count()).toBe(1)
     expect(await up.genericItems.count()).toBe(0)

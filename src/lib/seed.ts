@@ -142,6 +142,10 @@ export const SUPPLIER_USERS: SupplierUser[] = [
   { id: 'su-nf-admin', name: 'Marcus (Northfield admin)', role: 'supplier_admin', supplierOrgId: 'org-nf' },
   { id: 'su-ax-rep', name: 'Tom (Apex rep)', role: 'supplier_rep', supplierOrgId: 'org-ax' },
   { id: 'su-ax-admin', name: 'Nina (Apex admin)', role: 'supplier_admin', supplierOrgId: 'org-ax' },
+  // v8: scoped supplier staff. Each sees and does only what their job needs.
+  { id: 'su-nf-desk', name: 'Priya (Northfield order desk)', role: 'order_desk', supplierOrgId: 'org-nf' },
+  { id: 'su-nf-wh', name: 'Dan (Northfield warehouse)', role: 'dispatch', supplierOrgId: 'org-nf' },
+  { id: 'su-nf-bill', name: 'Asha (Northfield billing)', role: 'billing', supplierOrgId: 'org-nf' },
 ]
 
 // v4: two clearly fictional Chairside Stock installers. Not practice staff: they reach a practice only through a grant.
@@ -203,7 +207,7 @@ const isoIn = (days: number) => {
 }
 
 // Bump when the demo data changes so existing demo devices reseed.
-export const SEED_VERSION = 9
+export const SEED_VERSION = 10
 
 export async function seedDemo(force = false) {
   if (!force && (await db.meta.get('seeded'))?.value === SEED_VERSION) return false

@@ -84,7 +84,7 @@ describe('database upgrade', () => {
     old.close()
     const upgraded = new ChairsideDB(name)
     await upgraded.open()
-    expect(upgraded.verno).toBe(8) // v6: Dexie version 8 (forced by the v6 command; see docs/v6-branded-catalogue.md). v5 made it 7.
+    expect(upgraded.verno).toBe(9) // v8: Dexie version 9 (shipment events; see docs/v8-supplier-order-portal.md). v6 made it 8.
     expect(await upgraded.pos.get('po-old')).toMatchObject({ ref: 'OLD-1', status: 'sent' })
     expect(await upgraded.movements.get('mv-old')).toMatchObject({ qty: 3 })
     expect(await upgraded.outbox.count()).toBe(1)

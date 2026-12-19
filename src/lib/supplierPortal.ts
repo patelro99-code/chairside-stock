@@ -11,11 +11,14 @@ import { addInvoice, addCreditNote, type CreditNoteInput, type InvoiceInput } fr
 import { stepReturn } from './returns'
 import { applyAmendments, ConflictError, PRACTICE_NAME, priced, shortName } from './purchasing'
 import { audit, currentPrincipal, getSettings, notify, PermissionError, PRACTICE_ID, requireSupplier, tx, write } from './repo'
+import { canSupplier } from './permissions'
+import { checkShipmentEvent, shipmentState, SHIPMENT_TEXT } from './shipments'
 import { parseCatalogueCsv } from './adapters'
 import { parseCatalogueFile } from './catalogueImport'
 import { stockConfirmed } from './freshness'
 import type {
-  AdvanceShipNotice, AmendmentKind, ASNLine, Category, POAmendment, POStatus, PriceProposal, PriceProposalRow, PurchaseOrder, SignOffRole, SupplierUser,
+  Invoice, Payment,
+  AdvanceShipNotice, AmendmentKind, ASNLine, Category, POAmendment, POStatus, PriceProposal, PriceProposalRow, PurchaseOrder, ShipmentEvent, ShipmentEventKind, SignOffRole, SupplierUser,
 } from './types'
 
 // ---------- helpers ----------
@@ -122,6 +125,8 @@ export interface ASNInput {
   expectedDate: string
   lines: Omit<ASNLine, 'sku' | 'productId'> & { supplierItemId: string } extends infer L ? (L & { productId?: string; sku?: string })[] : never
   overShipReason?: string
+  /** v8: the screen's id for this dispatch. The same id twice returns the first shipment instead of making a second. */
+  requestId?: string
 }
 
 /** Check an ASN against the order. Pure apart from its inputs; returns the cleaned lines or throws a plain message. */
@@ -152,6 +157,12 @@ export function validateAsn(po: PurchaseOrder, input: ASNInput, ctx: { packQty: 
 /** Dispatch: an ASN is the dispatch. From acknowledged the order becomes dispatched; a further shipment leaves the status alone. */
 export async function dispatchWithAsn(poId: string, input: ASNInput, version?: number) {
   return tx(async () => {
+    if (input.requestId) {
+      // A retried request (double tap, or the outbox replaying after a dropped connection) is answered with the first result.
+      const { user: u0, po: po0 } = await loadOwnPO('dispatch_po', poId)
+      const again = (await db.asns.where('requestId').equals(input.requestId).toArray()).find((a) => a.poId === poId && a.supplierOrgId === u0.supplierOrgId)
+      if (again) return { po: po0, asn: again }
+    }
     const { user, po } = await loadOwnPO('dispatch_po', poId, version)
     if (po.status === 'changes_proposed' || (po.amendments ?? []).some((a) => a.status === 'pending')) throw new Error('The practice is still deciding on your proposed changes. Dispatch once they have answered.')
     if (!['acknowledged', 'dispatched', 'part_received'].includes(po.status)) throw new Error(po.status === 'sent' ? 'Accept the order with a delivery date first' : `This order is ${po.status.replace(/_/g, ' ')}`)
@@ -166,9 +177,11 @@ export async function dispatchWithAsn(poId: string, input: ASNInput, version?: n
     const asn: AdvanceShipNotice = {
       id: uid(), poId, supplierOrgId: user.supplierOrgId, carrier: input.carrier?.trim() || undefined, trackingRef: input.trackingRef?.trim() || undefined,
       trackingUrl: input.trackingUrl?.trim() || undefined, expectedDate: input.expectedDate, lines, overShipReason: input.overShipReason?.trim() || undefined,
-      status: 'in_transit', sentAt: at, sentBy: user.id,
+      status: 'in_transit', sentAt: at, sentBy: user.id, ...(input.requestId ? { requestId: input.requestId } : {}),
     }
     await write('asns', asn)
+    // v8: the first tracking event. Later ones come from postShipmentEvent().
+    await write('shipmentEvents', { id: uid(), asnId: asn.id, poId, supplierOrgId: user.supplierOrgId, kind: 'dispatched', at, eta: asn.expectedDate, by: user.id, requestId: input.requestId ?? asn.id } satisfies ShipmentEvent)
     const note = `Shipment ${asns.length + 1}${asn.carrier ? ` with ${asn.carrier}` : ''}, arriving ${asn.expectedDate}`
     const next = po.status === 'acknowledged'
       ? { ...moved(po, 'dispatched', user, note), dispatchedAt: at, expectedBy: asn.expectedDate }
@@ -177,6 +190,47 @@ export async function dispatchWithAsn(poId: string, input: ASNInput, version?: n
     await audit(user, 'supplier_dispatched', 'purchase_order', poId, `${po.ref}: ${note}`)
     await notify({ audience: 'role:nurse', kind: 'dispatched', text: `${po.ref} is on its way${asn.carrier ? ` with ${asn.carrier}` : ''}, arriving ${asn.expectedDate}`, poId, action: false })
     return { po: next, asn }
+  })
+}
+
+export interface ShipmentEventInput { kind: Exclude<ShipmentEventKind, 'dispatched'>; eta?: string; note?: string; requestId: string }
+
+/**
+ * v8: a tracking update on a shipment already sent: in transit, out for delivery, delayed (new date and reason),
+ * a failed delivery attempt, or delivered. Like a delivery app's tracker, it only ever moves forward.
+ * It never touches stock: "delivered" asks the practice to book the box in, and booking in is still theirs.
+ */
+export async function postShipmentEvent(asnId: string, input: ShipmentEventInput) {
+  return tx(async () => {
+    const asn = await db.asns.get(asnId)
+    // Unknown, or another supplier's: the same answer.
+    if (!asn) { await requireSupplier('track_shipment'); throw new PermissionError('Not found') }
+    const { user, po } = await loadOwnPO('track_shipment', asn.poId)
+    if (asn.supplierOrgId !== user.supplierOrgId) throw new PermissionError('Not found')
+    if (!input.requestId?.trim()) throw new Error('Missing request id')
+    const events = await db.shipmentEvents.where('asnId').equals(asnId).toArray()
+    const again = events.find((e) => e.requestId === input.requestId)
+    if (again) return again
+    const clean = checkShipmentEvent(asn, events, input)
+    const at = nowIso()
+    const ev: ShipmentEvent = { id: uid(), asnId, poId: asn.poId, supplierOrgId: user.supplierOrgId, kind: input.kind, at, by: user.id, requestId: input.requestId, ...clean }
+    await write('shipmentEvents', ev)
+    if (clean.eta && clean.eta !== asn.expectedDate) {
+      await write('asns', { ...asn, expectedDate: clean.eta })
+      if (!['received', 'closed', 'cancelled'].includes(po.status)) {
+        await write('pos', { ...po, version: po.version + 1, expectedBy: clean.eta, history: [...po.history, { at, userId: user.id, from: po.status, to: po.status, note: `${SHIPMENT_TEXT[input.kind]}: now arriving ${clean.eta}` }] })
+      }
+    }
+    await audit(user, 'supplier_shipment_event', 'asn', asnId, `${po.ref}: ${input.kind}${clean.eta ? ` (${clean.eta})` : ''}${clean.note ? `: ${clean.note}` : ''}`)
+    const bad = input.kind === 'delayed' || input.kind === 'failed_attempt'
+    const text = input.kind === 'delivered' ? `${po.ref} has been delivered. Book it in.`
+      : input.kind === 'out_for_delivery' ? `${po.ref} is out for delivery today`
+        : input.kind === 'delayed' ? `${po.ref} is delayed to ${clean.eta}: ${clean.note}`
+          : input.kind === 'failed_attempt' ? `${po.ref}: the courier could not deliver. ${clean.note}`
+            : `${po.ref} is in transit`
+    await notify({ audience: 'role:nurse', kind: 'shipment_update', text, poId: po.id, action: input.kind === 'delivered' })
+    if (bad) await notify({ audience: 'role:manager', kind: 'shipment_update', text, poId: po.id, action: !!po.urgent })
+    return ev
   })
 }
 
@@ -278,12 +332,20 @@ export async function proposePriceList(rows: PriceProposalRow[] | string, effect
 export interface SupplierOrderLineView { index: number; supplierItemId: string; name: string; sku: string; gtin?: string; packQty: number; vatRate: number; packs: number; unitPricePence: number; units: number; receivedUnits: number; inTransitUnits: number; batchTracked: boolean; category: Category; backorderedUntil?: string }
 export interface SupplierOrderView {
   id: string; ref: string; version: number; practiceName: string; deliverySite: string; deliveryAddress: string; accountNumber?: string
-  status: POStatus; statusText: string; nextAction: 'accept' | 'waiting' | 'dispatch' | 'invoice' | 'done' | 'closed'
+  status: POStatus; statusText: string; nextAction: 'accept' | 'waiting' | 'dispatch' | 'invoice' | 'done' | 'closed' | 'colleague'
+  /** v8: when nextAction is 'colleague', whose step it is. */
+  colleagueText?: string
   urgent: boolean; neededBy?: string; expectedBy?: string; sentAt?: string
   lines: SupplierOrderLineView[]; subtotalPence: number; deliveryPence: number; vatPence: number; totalPence: number
   amendments: { id: string; kind: AmendmentKind; lineIndex: number; proposed: POAmendment['proposed']; reason: string; status: POAmendment['status']; waitingFor: SignOffRole[] }[]
-  shipments: { id: string; carrier?: string; trackingRef?: string; trackingUrl?: string; expectedDate: string; status: AdvanceShipNotice['status']; units: number }[]
-  invoices: { number: string; status: string; totalPence: number }[]
+  shipments: { id: string; carrier?: string; trackingRef?: string; trackingUrl?: string; expectedDate: string; status: AdvanceShipNotice['status']; units: number
+    /** v8: where the parcel is, and which updates can still be posted. */
+    stage: ShipmentEventKind; stageText: string; nextEvents: Exclude<ShipmentEventKind, 'dispatched'>[]; events: { at: string; text: string }[] }[]
+  /** v8: paymentText is the live payment status in plain words ("Approved, due 14 Jan", "Paid 3 Jan"). */
+  invoices: { number: string; status: string; totalPence: number; dueAt?: string; paymentText: string }[]
+  /** v8: what this user's role may do here, and whether money is shown (warehouse staff pack without prices). */
+  may: { accept: boolean; change: boolean; dispatch: boolean; track: boolean; invoice: boolean }
+  pricesHidden: boolean
   timeline: { at: string; text: string }[]
 }
 
@@ -303,7 +365,9 @@ async function ownOrders(user: SupplierUser) {
 export async function listOrders(): Promise<SupplierOrderView[]> {
   const { user } = await requireSupplier('view_orders')
   const { accounts, pos } = await ownOrders(user)
-  const [items, products, asns, invoices] = await Promise.all([db.supplierItems.toArray(), db.products.toArray(), db.asns.where('supplierOrgId').equals(user.supplierOrgId).toArray(), db.invoices.toArray()])
+  const [items, products, asns, invoices, allEvents, payments] = await Promise.all([db.supplierItems.toArray(), db.products.toArray(), db.asns.where('supplierOrgId').equals(user.supplierOrgId).toArray(), db.invoices.toArray(), db.shipmentEvents.where('supplierOrgId').equals(user.supplierOrgId).toArray(), db.payments.toArray()])
+  const showPrices = canSupplier(user.role, 'view_prices')
+  const may = (a: Parameters<typeof canSupplier>[1]) => canSupplier(user.role, a)
   const iById = new Map(items.map((i) => [i.id, i]))
   const pById = new Map(products.map((p) => [p.id, p]))
   const out: SupplierOrderView[] = []
@@ -314,30 +378,60 @@ export async function listOrders(): Promise<SupplierOrderView[]> {
     const lines = po.lines.map((l, index) => {
       const it = iById.get(l.supplierItemId), p = pById.get(l.productId)
       return {
-        index, supplierItemId: l.supplierItemId, name: p?.name ?? '', sku: it?.sku ?? '', gtin: p?.gtin, packQty: it?.packQty ?? 1, vatRate: l.vatRate ?? 0.2, packs: l.packs, unitPricePence: l.unitPricePence, units: l.packs * (it?.packQty ?? 1),
+        index, supplierItemId: l.supplierItemId, name: p?.name ?? '', sku: it?.sku ?? '', gtin: p?.gtin, packQty: it?.packQty ?? 1, vatRate: l.vatRate ?? 0.2, packs: l.packs, unitPricePence: showPrices ? l.unitPricePence : 0, units: l.packs * (it?.packQty ?? 1),
         receivedUnits: l.receivedUnits ?? 0, inTransitUnits: mine.filter((a) => a.status === 'in_transit').flatMap((a) => a.lines).filter((x) => x.supplierItemId === l.supplierItemId).reduce((s, x) => s + x.units, 0),
         batchTracked: !!p?.trackBatch, category: p?.category ?? 'consumable', backorderedUntil: l.backorderedUntil,
       }
     })
     const outstanding = lines.some((l) => l.units - l.receivedUnits - l.inTransitUnits > 0)
-    const nextAction: SupplierOrderView['nextAction'] =
+    let nextAction: SupplierOrderView['nextAction'] =
       po.status === 'sent' ? 'accept' : po.status === 'changes_proposed' ? 'waiting'
         : ['acknowledged', 'dispatched', 'part_received'].includes(po.status) && outstanding ? 'dispatch'
           : ['dispatched', 'part_received', 'received'].includes(po.status) && !inv.length ? 'invoice'
             : po.status === 'cancelled' ? 'closed' : 'done'
+    // v8: a step that belongs to a colleague's role shows as waiting on them, never as this user's to-do.
+    const need = { accept: 'acknowledge_po', dispatch: 'dispatch_po', invoice: 'submit_invoice' } as const
+    const step = nextAction as keyof typeof need
+    const colleagueText = step in need && !may(need[step]) ? { accept: 'Waiting for your order desk to accept', dispatch: 'Waiting for your warehouse to dispatch', invoice: 'Waiting for your billing team to invoice' }[step] : undefined
+    if (colleagueText) nextAction = 'colleague'
     out.push({
       id: po.id, ref: po.ref, version: po.version, practiceName: PRACTICE_NAME, deliverySite: await siteName(po.siteId),
       deliveryAddress: `${PRACTICE_NAME}, ${await siteName(po.siteId)} site (demo address)`, accountNumber: account?.accountNumber,
-      status: po.status, statusText: STATUS_TEXT[po.status] ?? po.status, nextAction, urgent: !!po.urgent, neededBy: po.neededBy, expectedBy: po.expectedBy, sentAt: po.sentAt,
-      lines, subtotalPence: po.subtotalPence, deliveryPence: po.deliveryPence, vatPence: po.vatPence, totalPence: po.totalPence,
-      amendments: (po.amendments ?? []).map((a) => ({ id: a.id, kind: a.kind, lineIndex: a.lineIndex, proposed: a.proposed, reason: a.reason, status: a.status, waitingFor: a.needs.filter((r) => !a.signOffs.some((s) => s.role === r)) })),
-      shipments: mine.map((a) => ({ id: a.id, carrier: a.carrier, trackingRef: a.trackingRef, trackingUrl: a.trackingUrl, expectedDate: a.expectedDate, status: a.status, units: a.lines.reduce((s, l) => s + l.units, 0) })),
-      invoices: inv.map((i) => ({ number: i.number, status: i.status === 'matched' || i.status === 'approved' || i.status === 'paid' ? (i.status === 'paid' ? 'Paid' : 'Matched') : i.status === 'mismatch' ? 'Being checked' : 'Received', totalPence: i.totalPence })),
+      status: po.status, statusText: STATUS_TEXT[po.status] ?? po.status, nextAction, colleagueText, urgent: !!po.urgent, neededBy: po.neededBy, expectedBy: po.expectedBy, sentAt: po.sentAt,
+      lines, subtotalPence: showPrices ? po.subtotalPence : 0, deliveryPence: showPrices ? po.deliveryPence : 0, vatPence: showPrices ? po.vatPence : 0, totalPence: showPrices ? po.totalPence : 0,
+      pricesHidden: !showPrices,
+      may: { accept: may('acknowledge_po'), change: may('propose_changes'), dispatch: may('dispatch_po'), track: may('track_shipment'), invoice: may('submit_invoice') },
+      amendments: (po.amendments ?? []).map((a) => ({ id: a.id, kind: a.kind, lineIndex: a.lineIndex, proposed: showPrices ? a.proposed : { ...a.proposed, unitPricePence: undefined }, reason: a.reason, status: a.status, waitingFor: a.needs.filter((r) => !a.signOffs.some((s) => s.role === r)) })),
+      shipments: mine.map((a) => {
+        const evs = allEvents.filter((e) => e.asnId === a.id).sort((x, y) => x.at.localeCompare(y.at))
+        const st = shipmentState(a, evs)
+        return { id: a.id, carrier: a.carrier, trackingRef: a.trackingRef, trackingUrl: a.trackingUrl, expectedDate: a.expectedDate, status: a.status, units: a.lines.reduce((s, l) => s + l.units, 0),
+          stage: st.stage, stageText: st.text, nextEvents: may('track_shipment') ? st.next : [], events: evs.map((e) => ({ at: e.at, text: `${SHIPMENT_TEXT[e.kind]}${e.note ? `: ${e.note}` : ''}` })) }
+      }),
+      // Billing roles only: warehouse staff see no invoices or money.
+      invoices: !showPrices ? [] : inv.map((i) => ({ number: i.number, status: i.status === 'matched' || i.status === 'approved' || i.status === 'paid' ? (i.status === 'paid' ? 'Paid' : 'Matched') : i.status === 'mismatch' ? 'Being checked' : 'Received', totalPence: i.totalPence, dueAt: i.dueAt, paymentText: paymentText(i, payments.filter((p) => p.invoiceId === i.id)) })),
       // History in plain words only: no user ids, approval reasons or internal notes.
       timeline: po.history.filter((h) => VISIBLE.includes(h.to) || h.to === 'sending').filter((h) => h.to !== 'sending').map((h) => ({ at: h.at, text: STATUS_TEXT[h.to] === 'New order' ? 'Order received' : h.from === h.to ? 'Another shipment sent' : STATUS_TEXT[h.to] ?? h.to })),
     })
   }
   return out
+}
+
+const niceDate = (iso: string) => new Date(iso.length === 10 ? `${iso}T12:00:00Z` : iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+/** v8: the supplier's view of where their money is. Plain words; never who approved or why it was queried. */
+export function paymentText(i: Pick<Invoice, 'status' | 'dueAt' | 'settledOffline'>, payments: Pick<Payment, 'status' | 'at'>[]): string {
+  if (i.settledOffline) return `Settled ${i.settledOffline.method === 'direct_debit' ? 'by Direct Debit' : 'on account'} ${niceDate(i.settledOffline.at)}`
+  const paid = payments.filter((p) => p.status === 'succeeded').sort((a, b) => b.at.localeCompare(a.at))[0]
+  switch (i.status) {
+    case 'paid': return paid ? `Paid ${niceDate(paid.at)}` : 'Paid'
+    case 'paying': return 'Payment in progress'
+    case 'approved': return `Approved for payment, due ${niceDate(i.dueAt)}`
+    case 'matched': return `Matches the delivery, due ${niceDate(i.dueAt)}`
+    case 'payment_failed': return 'Payment is being retried by the practice'
+    case 'mismatch': case 'disputed': return 'Being checked by the practice'
+    default: return 'Received by the practice'
+  }
 }
 
 /** A ready-to-send invoice for an order: billed for what was shipped (whole packs), plus delivery. The supplier can change it. */
@@ -384,7 +478,8 @@ export interface SupplierAccountView {
 
 /** This supplier's own items and prices at each practice account. Never another supplier's prices. */
 export async function catalogue(): Promise<SupplierAccountView[]> {
-  const { user } = await requireSupplier('view_orders')
+  // v8: the catalogue carries prices, so warehouse staff (no view_prices) do not get it.
+  const { user } = await requireSupplier('view_prices')
   const { accounts } = await ownOrders(user)
   const [products, proposals, sources, licences] = await Promise.all([db.products.toArray(), db.priceProposals.where('supplierOrgId').equals(user.supplierOrgId).toArray(), db.dataSources.toArray(), db.imageLicences.toArray()])
   const out: SupplierAccountView[] = []
@@ -406,18 +501,19 @@ export async function catalogue(): Promise<SupplierAccountView[]> {
   return out
 }
 
-export interface SupplierHome { name: string; orgName: string; newOrders: number; waitingForPractice: number; readyToDispatch: number; toInvoice: number; returnsToAuthorise: number; urgent: number }
+export interface SupplierHome { role: SupplierUser['role']; inTransit: number; name: string; orgName: string; newOrders: number; waitingForPractice: number; readyToDispatch: number; toInvoice: number; returnsToAuthorise: number; urgent: number }
 
 export async function supplierHome(): Promise<SupplierHome> {
   const { user } = await requireSupplier('view_orders')
   const [orders, returns, org] = await Promise.all([listOrders(), listReturns(), db.supplierOrgs.get(user.supplierOrgId)])
   return {
-    name: user.name, orgName: org?.name ?? '',
+    name: user.name, orgName: org?.name ?? '', role: user.role,
+    inTransit: canSupplier(user.role, 'track_shipment') ? orders.reduce((n, o) => n + o.shipments.filter((x) => x.nextEvents.length).length, 0) : 0,
     newOrders: orders.filter((o) => o.nextAction === 'accept').length,
     waitingForPractice: orders.filter((o) => o.nextAction === 'waiting').length,
     readyToDispatch: orders.filter((o) => o.nextAction === 'dispatch').length,
     toInvoice: orders.filter((o) => o.nextAction === 'invoice').length,
-    returnsToAuthorise: returns.filter((r) => r.status === 'requested').length,
+    returnsToAuthorise: canSupplier(user.role, 'authorise_return') ? returns.filter((r) => r.status === 'requested').length : 0,
     urgent: orders.filter((o) => o.urgent && ['accept', 'dispatch'].includes(o.nextAction)).length,
   }
 }
@@ -442,6 +538,30 @@ export async function offerImageLicence(input: { attributionText: string; brands
     })
     await audit(user, 'image_licence_offered', 'image_licence', lic.id, `${input.brands.join(', ')} · ${lic.attributionText}`)
     return lic
+  })
+}
+
+export interface TeamMember { id: string; name: string; role: SupplierUser['role']; you: boolean }
+
+/** v8: the people in this supplier org. Admins only: other roles see just themselves on More. */
+export async function listTeam(): Promise<TeamMember[]> {
+  const { user } = await requireSupplier('manage_reps')
+  return (await db.supplierUsers.where('supplierOrgId').equals(user.supplierOrgId).toArray()).map((u) => ({ id: u.id, name: u.name, role: u.role, you: u.id === user.id })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** v8: an admin changes a colleague's role. Never someone in another org, and never the org's last admin. */
+export async function setTeamRole(memberId: string, role: SupplierUser['role']) {
+  return tx(async () => {
+    const { user } = await requireSupplier('manage_reps')
+    const m = await db.supplierUsers.get(memberId)
+    if (!m || m.supplierOrgId !== user.supplierOrgId) throw new PermissionError('Not found')
+    if (!['supplier_rep', 'supplier_admin', 'order_desk', 'dispatch', 'billing'].includes(role)) throw new Error('Unknown role')
+    if (m.role === 'supplier_admin' && role !== 'supplier_admin') {
+      const admins = (await db.supplierUsers.where('supplierOrgId').equals(user.supplierOrgId).toArray()).filter((u) => u.role === 'supplier_admin')
+      if (admins.length <= 1) throw new Error('Keep at least one admin. Make someone else an admin first.')
+    }
+    await write('supplierUsers', { ...m, role })
+    await audit(user, 'supplier_role_changed', 'supplier_user', memberId, `${m.role} to ${role}`)
   })
 }
 

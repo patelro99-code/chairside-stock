@@ -76,7 +76,7 @@ function steps(labels: string[], reachedIdx: number): Step[] {
 }
 
 /** Order tracking card: Approved → Sent → Confirmed → On its way → Delivered, with plain words. */
-export function orderTrack(status: POStatus): { steps: Step[]; headline: string; tone: 'go' | 'wait' | 'bad' } {
+export function orderTrack(status: POStatus, ship?: { stage: string; problem?: { kind: string; note?: string; eta?: string } }): { steps: Step[]; headline: string; tone: 'go' | 'wait' | 'bad' } {
   const labels = ['Approved', 'Sent', 'Confirmed', 'On its way', 'Delivered']
   const keys = ['approved', 'sent', 'acknowledged', 'dispatched', 'received']
   const reached = keys.filter((k) => PO_TRACK.find((t) => t.key === k)!.reached(status)).length
@@ -85,7 +85,16 @@ export function orderTrack(status: POStatus): { steps: Step[]; headline: string;
   const s = steps(labels, idx)
   if (status === 'send_failed') return { steps: s, headline: "The order didn't send. Try again.", tone: 'bad' }
   if (status === 'changes_proposed') return { steps: s, headline: 'The supplier suggested changes. Your answer is needed.', tone: 'wait' }
-  if (status === 'part_received') return { steps: s, headline: 'Part delivered. The rest is on its way.', tone: 'wait' }
+  if (status === 'part_received' && !ship) return { steps: s, headline: 'Part delivered. The rest is on its way.', tone: 'wait' }
+  // v8: live updates from the supplier's portal, while the parcel is on the road.
+  if (ship && (status === 'dispatched' || status === 'part_received')) {
+    const day = (iso?: string) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }) : 'a later date')
+    if (ship.problem?.kind === 'delayed') return { steps: s, headline: `Delayed to ${day(ship.problem.eta)}${ship.problem.note ? `: ${ship.problem.note}` : ''}`, tone: 'bad' }
+    if (ship.problem?.kind === 'failed_attempt') return { steps: s, headline: `The courier could not deliver${ship.problem.note ? `: ${ship.problem.note}` : ''}`, tone: 'bad' }
+    if (ship.stage === 'delivered') return { steps: s, headline: 'The supplier says it has arrived. Book it in.', tone: 'go' }
+    if (ship.stage === 'out_for_delivery') return { steps: s, headline: 'Out for delivery today', tone: 'go' }
+    if (status === 'part_received') return { steps: s, headline: 'Part delivered. The rest is on its way.', tone: 'wait' }
+  }
   const headline = ['Waiting for approval', 'Approved, sending now', 'Sent. Waiting for the supplier to confirm.', 'Confirmed by the supplier', 'On its way', 'Delivered'][idx]
   return { steps: s, headline, tone: delivered ? 'go' : 'wait' }
 }

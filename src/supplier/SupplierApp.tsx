@@ -16,7 +16,8 @@ function SupplierNav() {
   const items: { to: string; icon: IconName; label: string; end?: boolean; badge?: number }[] = [
     { to: '/supplier', icon: 'home', label: 'Home', end: true },
     { to: '/supplier/orders', icon: 'inbox', label: 'Orders', badge: h?.newOrders },
-    { to: '/supplier/catalogue', icon: 'list', label: 'Catalogue' },
+    // v8: the catalogue carries prices, so it is only offered to roles that may see them.
+    ...(h && !['dispatch'].includes(h.role) ? [{ to: '/supplier/catalogue', icon: 'list' as IconName, label: 'Catalogue' }] : []),
     { to: '/supplier/more', icon: 'more', label: 'More' },
   ]
   return (

@@ -2,7 +2,8 @@
 // Pure: give it the records, get back the steps.
 
 import { label } from './machine'
-import type { AdvanceShipNotice, CreditNote, GoodsReceipt, Invoice, POStatus, PurchaseOrder, ReturnRequest } from './types'
+import { SHIPMENT_TEXT } from './shipments'
+import type { AdvanceShipNotice, CreditNote, GoodsReceipt, Invoice, POStatus, PurchaseOrder, ReturnRequest, ShipmentEvent } from './types'
 
 export interface TimelineStep {
   at: string
@@ -26,6 +27,8 @@ const day = (iso: string) => new Date(iso.length === 10 ? iso + 'T12:00:00' : is
 export function orderTimeline(input: {
   po: PurchaseOrder
   asns?: AdvanceShipNotice[]
+  /** v8: tracking updates the supplier posted after dispatch. */
+  shipmentEvents?: ShipmentEvent[]
   receipts?: GoodsReceipt[]
   returns?: ReturnRequest[]
   invoices?: Invoice[]
@@ -63,6 +66,11 @@ export function orderTimeline(input: {
       detail: [`${units} units`, s.carrier, s.trackingRef, `due ${day(s.expectedDate)}`, s.status === 'received' ? 'booked in' : ''].filter(Boolean).join(' · '),
       link: s.trackingUrl && /^https:\/\//i.test(s.trackingUrl) ? { href: s.trackingUrl, text: 'Track parcel' } : undefined,
     })
+  }
+  for (const e of input.shipmentEvents ?? []) {
+    if (e.kind === 'dispatched') continue // already shown as "Shipped"
+    const bad = e.kind === 'delayed' || e.kind === 'failed_attempt'
+    steps.push({ at: e.at, title: SHIPMENT_TEXT[e.kind], detail: [e.note, e.eta ? `now due ${day(e.eta)}` : '', e.kind === 'delivered' ? 'the supplier says it has arrived' : ''].filter(Boolean).join(' · ') || undefined, tone: bad ? 'warn' : e.kind === 'delivered' ? 'ok' : undefined })
   }
   for (const r of input.receipts ?? []) {
     const units = r.lines.reduce((n, l) => n + l.accepted, 0)

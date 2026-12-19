@@ -5,7 +5,7 @@ import Dexie, { type Table } from 'dexie'
 import type {
   AdvanceShipNotice, AppNotification, StocktakeSession, Appointment, AuditEntry, Batch, ChairsideRequest, CreditNote, EmailDispatch, GoodsReceipt, ImplantRecord, Invoice, Location,
   Movement, Payment, Photo, PracticeSupplierAccount, PriceProposal, Product, PurchaseOrder, ReturnRequest, StockLevelRule, Supplier, SupplierItem,
-  SupplierOrg, SupplierUser, SyncConflict, User,
+  SupplierOrg, SupplierUser, SyncConflict, User, ShipmentEvent,
   GenericItem, AttributeSchema, Manufacturer, DataSource, CatalogueImport, CatalogueEntry, MatchSuggestion, ImageAsset, ImageLicence, ClinicianPreference, ProductAlias, MappingTemplate,
   PracticeSetup, InstallerUser, KitTemplate, AppointmentLog, ShelfCheck, KitSuggestion, InstallGrant, InstallSession, CapturePhoto, Detection, ProductReference, LevelSuggestion, VisionUsage, DemandEstimate,
 } from './types'
@@ -80,6 +80,7 @@ export class ChairsideDB extends Dexie {
   clinicianPreferences!: Table<ClinicianPreference, string>
   productAliases!: Table<ProductAlias, string>
   mappingTemplates!: Table<MappingTemplate, string>
+  shipmentEvents!: Table<ShipmentEvent, string>
   outbox!: Table<OutboxEntry, number>
   meta!: Table<Meta, string>
 
@@ -169,6 +170,12 @@ export class ChairsideDB extends Dexie {
       clinicianPreferences: 'id, userId, genericId',
       productAliases: 'id, dropId, keepId',
       mappingTemplates: 'id, supplierId, dataSourceId',
+    })
+    // v9: the supplier order portal. Shipment tracking events, and ASNs indexed by the client's request id
+    // (one dispatch per request, however often it is retried). Existing stores unchanged.
+    this.version(9).stores({
+      asns: 'id, poId, supplierOrgId, status, sentAt, requestId',
+      shipmentEvents: 'id, asnId, poId, supplierOrgId, at, requestId',
     })
   }
 }

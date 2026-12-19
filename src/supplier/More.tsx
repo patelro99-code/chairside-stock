@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { authoriseReturn, portalUser, rejectReturn, submitCreditNote, type SupplierReturnView } from '../lib/supplierPortal'
-import { SUPPLIER_ROLE_LABEL } from '../lib/permissions'
+import { authoriseReturn, listTeam, portalUser, rejectReturn, setTeamRole, submitCreditNote, type SupplierReturnView } from '../lib/supplierPortal'
+import { canSupplier, SUPPLIER_ROLE_LABEL, SUPPLIER_ROLES } from '../lib/permissions'
 import { cue } from '../lib/feedback'
 import { useToast } from '../components/ui'
 import { Empty, Title } from '../simple/kit'
@@ -13,13 +13,22 @@ import type { SupplierRole } from '../lib/types'
 export function SupplierMore() {
   const me = useLiveQuery(() => portalUser(), [])
   const returns = useReturns()
-  const open = (returns ?? []).filter((r) => r.status === 'requested')
-  const toCredit = (returns ?? []).filter((r) => r.status === 'authorised' || r.status === 'collected')
+  const role = me?.role as SupplierRole | undefined
+  const toast = useToast()
+  const team = useLiveQuery(async () => { try { return await listTeam() } catch { return undefined } }, [me?.id])
+  // v8: each role sees only the jobs it can do.
+  const open = role && canSupplier(role, 'authorise_return') ? (returns ?? []).filter((r) => r.status === 'requested') : []
+  const toCredit = role && canSupplier(role, 'submit_credit_note') ? (returns ?? []).filter((r) => r.status === 'authorised' || r.status === 'collected') : []
+  const showReturns = !!role && canSupplier(role, 'authorise_return')
   return (
     <div className="screen">
       <Title>More</Title>
-      <h2 className="s-h2">Returns to authorise</h2>
-      {open.length ? <div className="s-list">{open.map((r) => <ReturnCard key={r.id} r={r} />)}</div> : <Empty icon="check" title="No returns waiting" />}
+      {showReturns ? (
+        <>
+          <h2 className="s-h2">Returns to authorise</h2>
+          {open.length ? <div className="s-list">{open.map((r) => <ReturnCard key={r.id} r={r} />)}</div> : <Empty icon="check" title="No returns waiting" />}
+        </>
+      ) : null}
       {toCredit.length ? (
         <>
           <h2 className="s-h2">Credit notes to send</h2>
@@ -31,6 +40,21 @@ export function SupplierMore() {
         <b>{me?.name.split(' (')[0]}</b>
         <p className="muted">{me?.orgName} · {me ? SUPPLIER_ROLE_LABEL[me.role as SupplierRole] : ''}</p>
       </div>
+      {team ? (
+        <>
+          <h2 className="s-h2">Your team</h2>
+          <div className="s-card" data-testid="supplier-team">
+            {team.map((m) => (
+              <label key={m.id}>{m.name.split(' (')[0]}{m.you ? ' (you)' : ''}
+                <select value={m.role} onChange={async (e) => { try { await setTeamRole(m.id, e.target.value as SupplierRole); cue('ok'); toast('Role changed') } catch (err) { cue('error'); toast((err as Error).message) } }}>
+                  {SUPPLIER_ROLES.map((r) => <option key={r} value={r}>{SUPPLIER_ROLE_LABEL[r]}</option>)}
+                </select>
+              </label>
+            ))}
+            <p className="muted small-text">Order desk accepts and amends orders. Warehouse packs, ships and tracks, without seeing prices. Billing sends invoices and credit notes.</p>
+          </div>
+        </>
+      ) : null}
       <p className="s-note">Demo: in real use each supplier signs in to their own portal with their own account. Nothing here is emailed or charged.</p>
     </div>
   )
