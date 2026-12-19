@@ -16,6 +16,7 @@ import { Title } from '../simple/kit'
 import { ActionBar, Card } from '../ui/kit'
 import { DemoTag, displayName, Pic, UnitPrice, usePictures } from '../ui/catalogue'
 import { cue } from '../lib/feedback'
+import { liveSearchLinks } from '../lib/supplierSearch'
 
 export function ProductPage() {
   const { id = '' } = useParams()
@@ -103,6 +104,17 @@ export function ProductPage() {
           ))}
         </div>
       ) : <p className="s-note">No supplier price yet. Prices come from your suppliers' price files or your invoices.</p>}
+
+      <h2 className="s-h2">Check live prices</h2>
+      <p className="s-note left">Opens each supplier's own website in a new tab. Sign in there to see your account price. The app does not read their sites for you.</p>
+      <div className="s-list" data-testid="live-links">
+        {liveSearchLinks(p, data.suppliers).map((l) => (
+          <a key={l.supplierId} className="v-card live-link" href={l.href} target="_blank" rel="noopener noreferrer">
+            <span className="v-card-text"><b>{l.name}</b><small>{l.note}</small></span>
+            <span aria-hidden="true" className="live-arrow">↗</span>
+          </a>
+        ))}
+      </div>
 
       {equivalents.length ? (
         <>
